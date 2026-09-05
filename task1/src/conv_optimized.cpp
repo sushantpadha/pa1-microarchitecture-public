@@ -18,10 +18,21 @@ void conv_optimized(const float* in, float* out, const float* ker,
         __m512 k10 = _mm512_set1_ps(ker[3]);
         __m512 k11 = _mm512_set1_ps(ker[4]);
         __m512 k12 = _mm512_set1_ps(ker[5]);
-
+        
         __m512 k20 = _mm512_set1_ps(ker[6]);
         __m512 k21 = _mm512_set1_ps(ker[7]);
         __m512 k22 = _mm512_set1_ps(ker[8]);
+        
+        // used in 8-wide remainder loops to avoid in-loop broadcasts
+        __m256 y00 = _mm256_set1_ps(ker[0]);
+        __m256 y01 = _mm256_set1_ps(ker[1]);
+        __m256 y02 = _mm256_set1_ps(ker[2]);
+        __m256 y10 = _mm256_set1_ps(ker[3]);
+        __m256 y11 = _mm256_set1_ps(ker[4]);
+        __m256 y12 = _mm256_set1_ps(ker[5]);
+        __m256 y20 = _mm256_set1_ps(ker[6]);
+        __m256 y21 = _mm256_set1_ps(ker[7]);
+        __m256 y22 = _mm256_set1_ps(ker[8]);
 
         int oy = 0;
         for (; oy <= H - 4; oy += 4) {
@@ -194,15 +205,42 @@ void conv_optimized(const float* in, float* out, const float* ker,
                 __m512 a1 = _mm512_setzero_ps();
                 __m512 a2 = _mm512_setzero_ps();
                 __m512 a3 = _mm512_setzero_ps();
-                for (int ky = 0; ky < 3; ++ky) {
-                    for (int kx = 0; kx < 3; ++kx) {
-                        __m512 kval = _mm512_set1_ps(ker[ky * 3 + kx]);
-                        a0 = _mm512_fmadd_ps(_mm512_loadu_ps(r0 + ky * in_stride + ox + kx), kval, a0);
-                        a1 = _mm512_fmadd_ps(_mm512_loadu_ps(r1 + ky * in_stride + ox + kx), kval, a1);
-                        a2 = _mm512_fmadd_ps(_mm512_loadu_ps(r2 + ky * in_stride + ox + kx), kval, a2);
-                        a3 = _mm512_fmadd_ps(_mm512_loadu_ps(r3 + ky * in_stride + ox + kx), kval, a3);
-                    }
-                }
+                a0 = _mm512_fmadd_ps(_mm512_loadu_ps(r0 + ox + 0), k00, a0);
+                a1 = _mm512_fmadd_ps(_mm512_loadu_ps(r1 + ox + 0), k00, a1);
+                a2 = _mm512_fmadd_ps(_mm512_loadu_ps(r2 + ox + 0), k00, a2);
+                a3 = _mm512_fmadd_ps(_mm512_loadu_ps(r3 + ox + 0), k00, a3);
+                a0 = _mm512_fmadd_ps(_mm512_loadu_ps(r0 + ox + 1), k01, a0);
+                a1 = _mm512_fmadd_ps(_mm512_loadu_ps(r1 + ox + 1), k01, a1);
+                a2 = _mm512_fmadd_ps(_mm512_loadu_ps(r2 + ox + 1), k01, a2);
+                a3 = _mm512_fmadd_ps(_mm512_loadu_ps(r3 + ox + 1), k01, a3);
+                a0 = _mm512_fmadd_ps(_mm512_loadu_ps(r0 + ox + 2), k02, a0);
+                a1 = _mm512_fmadd_ps(_mm512_loadu_ps(r1 + ox + 2), k02, a1);
+                a2 = _mm512_fmadd_ps(_mm512_loadu_ps(r2 + ox + 2), k02, a2);
+                a3 = _mm512_fmadd_ps(_mm512_loadu_ps(r3 + ox + 2), k02, a3);
+                a0 = _mm512_fmadd_ps(_mm512_loadu_ps(r1 + ox + 0), k10, a0);
+                a1 = _mm512_fmadd_ps(_mm512_loadu_ps(r2 + ox + 0), k10, a1);
+                a2 = _mm512_fmadd_ps(_mm512_loadu_ps(r3 + ox + 0), k10, a2);
+                a3 = _mm512_fmadd_ps(_mm512_loadu_ps(r4 + ox + 0), k10, a3);
+                a0 = _mm512_fmadd_ps(_mm512_loadu_ps(r1 + ox + 1), k11, a0);
+                a1 = _mm512_fmadd_ps(_mm512_loadu_ps(r2 + ox + 1), k11, a1);
+                a2 = _mm512_fmadd_ps(_mm512_loadu_ps(r3 + ox + 1), k11, a2);
+                a3 = _mm512_fmadd_ps(_mm512_loadu_ps(r4 + ox + 1), k11, a3);
+                a0 = _mm512_fmadd_ps(_mm512_loadu_ps(r1 + ox + 2), k12, a0);
+                a1 = _mm512_fmadd_ps(_mm512_loadu_ps(r2 + ox + 2), k12, a1);
+                a2 = _mm512_fmadd_ps(_mm512_loadu_ps(r3 + ox + 2), k12, a2);
+                a3 = _mm512_fmadd_ps(_mm512_loadu_ps(r4 + ox + 2), k12, a3);
+                a0 = _mm512_fmadd_ps(_mm512_loadu_ps(r2 + ox + 0), k20, a0);
+                a1 = _mm512_fmadd_ps(_mm512_loadu_ps(r3 + ox + 0), k20, a1);
+                a2 = _mm512_fmadd_ps(_mm512_loadu_ps(r4 + ox + 0), k20, a2);
+                a3 = _mm512_fmadd_ps(_mm512_loadu_ps(r5 + ox + 0), k20, a3);
+                a0 = _mm512_fmadd_ps(_mm512_loadu_ps(r2 + ox + 1), k21, a0);
+                a1 = _mm512_fmadd_ps(_mm512_loadu_ps(r3 + ox + 1), k21, a1);
+                a2 = _mm512_fmadd_ps(_mm512_loadu_ps(r4 + ox + 1), k21, a2);
+                a3 = _mm512_fmadd_ps(_mm512_loadu_ps(r5 + ox + 1), k21, a3);
+                a0 = _mm512_fmadd_ps(_mm512_loadu_ps(r2 + ox + 2), k22, a0);
+                a1 = _mm512_fmadd_ps(_mm512_loadu_ps(r3 + ox + 2), k22, a1);
+                a2 = _mm512_fmadd_ps(_mm512_loadu_ps(r4 + ox + 2), k22, a2);
+                a3 = _mm512_fmadd_ps(_mm512_loadu_ps(r5 + ox + 2), k22, a3);
                 _mm512_storeu_ps(out0 + ox, a0);
                 _mm512_storeu_ps(out1 + ox, a1);
                 _mm512_storeu_ps(out2 + ox, a2);
@@ -213,15 +251,42 @@ void conv_optimized(const float* in, float* out, const float* ker,
                 __m256 a1 = _mm256_setzero_ps();
                 __m256 a2 = _mm256_setzero_ps();
                 __m256 a3 = _mm256_setzero_ps();
-                for (int ky = 0; ky < 3; ++ky) {
-                    for (int kx = 0; kx < 3; ++kx) {
-                        __m256 kval = _mm256_set1_ps(ker[ky * 3 + kx]);
-                        a0 = _mm256_fmadd_ps(_mm256_loadu_ps(r0 + ky * in_stride + ox + kx), kval, a0);
-                        a1 = _mm256_fmadd_ps(_mm256_loadu_ps(r1 + ky * in_stride + ox + kx), kval, a1);
-                        a2 = _mm256_fmadd_ps(_mm256_loadu_ps(r2 + ky * in_stride + ox + kx), kval, a2);
-                        a3 = _mm256_fmadd_ps(_mm256_loadu_ps(r3 + ky * in_stride + ox + kx), kval, a3);
-                    }
-                }
+                a0 = _mm256_fmadd_ps(_mm256_loadu_ps(r0 + ox + 0), y00, a0);
+                a1 = _mm256_fmadd_ps(_mm256_loadu_ps(r1 + ox + 0), y00, a1);
+                a2 = _mm256_fmadd_ps(_mm256_loadu_ps(r2 + ox + 0), y00, a2);
+                a3 = _mm256_fmadd_ps(_mm256_loadu_ps(r3 + ox + 0), y00, a3);
+                a0 = _mm256_fmadd_ps(_mm256_loadu_ps(r0 + ox + 1), y01, a0);
+                a1 = _mm256_fmadd_ps(_mm256_loadu_ps(r1 + ox + 1), y01, a1);
+                a2 = _mm256_fmadd_ps(_mm256_loadu_ps(r2 + ox + 1), y01, a2);
+                a3 = _mm256_fmadd_ps(_mm256_loadu_ps(r3 + ox + 1), y01, a3);
+                a0 = _mm256_fmadd_ps(_mm256_loadu_ps(r0 + ox + 2), y02, a0);
+                a1 = _mm256_fmadd_ps(_mm256_loadu_ps(r1 + ox + 2), y02, a1);
+                a2 = _mm256_fmadd_ps(_mm256_loadu_ps(r2 + ox + 2), y02, a2);
+                a3 = _mm256_fmadd_ps(_mm256_loadu_ps(r3 + ox + 2), y02, a3);
+                a0 = _mm256_fmadd_ps(_mm256_loadu_ps(r1 + ox + 0), y10, a0);
+                a1 = _mm256_fmadd_ps(_mm256_loadu_ps(r2 + ox + 0), y10, a1);
+                a2 = _mm256_fmadd_ps(_mm256_loadu_ps(r3 + ox + 0), y10, a2);
+                a3 = _mm256_fmadd_ps(_mm256_loadu_ps(r4 + ox + 0), y10, a3);
+                a0 = _mm256_fmadd_ps(_mm256_loadu_ps(r1 + ox + 1), y11, a0);
+                a1 = _mm256_fmadd_ps(_mm256_loadu_ps(r2 + ox + 1), y11, a1);
+                a2 = _mm256_fmadd_ps(_mm256_loadu_ps(r3 + ox + 1), y11, a2);
+                a3 = _mm256_fmadd_ps(_mm256_loadu_ps(r4 + ox + 1), y11, a3);
+                a0 = _mm256_fmadd_ps(_mm256_loadu_ps(r1 + ox + 2), y12, a0);
+                a1 = _mm256_fmadd_ps(_mm256_loadu_ps(r2 + ox + 2), y12, a1);
+                a2 = _mm256_fmadd_ps(_mm256_loadu_ps(r3 + ox + 2), y12, a2);
+                a3 = _mm256_fmadd_ps(_mm256_loadu_ps(r4 + ox + 2), y12, a3);
+                a0 = _mm256_fmadd_ps(_mm256_loadu_ps(r2 + ox + 0), y20, a0);
+                a1 = _mm256_fmadd_ps(_mm256_loadu_ps(r3 + ox + 0), y20, a1);
+                a2 = _mm256_fmadd_ps(_mm256_loadu_ps(r4 + ox + 0), y20, a2);
+                a3 = _mm256_fmadd_ps(_mm256_loadu_ps(r5 + ox + 0), y20, a3);
+                a0 = _mm256_fmadd_ps(_mm256_loadu_ps(r2 + ox + 1), y21, a0);
+                a1 = _mm256_fmadd_ps(_mm256_loadu_ps(r3 + ox + 1), y21, a1);
+                a2 = _mm256_fmadd_ps(_mm256_loadu_ps(r4 + ox + 1), y21, a2);
+                a3 = _mm256_fmadd_ps(_mm256_loadu_ps(r5 + ox + 1), y21, a3);
+                a0 = _mm256_fmadd_ps(_mm256_loadu_ps(r2 + ox + 2), y22, a0);
+                a1 = _mm256_fmadd_ps(_mm256_loadu_ps(r3 + ox + 2), y22, a1);
+                a2 = _mm256_fmadd_ps(_mm256_loadu_ps(r4 + ox + 2), y22, a2);
+                a3 = _mm256_fmadd_ps(_mm256_loadu_ps(r5 + ox + 2), y22, a3);
                 _mm256_storeu_ps(out0 + ox, a0);
                 _mm256_storeu_ps(out1 + ox, a1);
                 _mm256_storeu_ps(out2 + ox, a2);
@@ -231,32 +296,41 @@ void conv_optimized(const float* in, float* out, const float* ker,
 
         for (; oy < H; ++oy) {
             float* out_ptr = out + oy * W;
+            const float* row0 = in + oy * in_stride;
+            const float* row1 = row0 + in_stride;
+            const float* row2 = row1 + in_stride;
             int ox = 0;
             for (; ox <= W - 16; ox += 16) {
                 __m512 acc = _mm512_setzero_ps();
-                for (int ky = 0; ky < 3; ++ky) {
-                    const float* in_row = in + (oy + ky) * in_stride;
-                    for (int kx = 0; kx < 3; ++kx) {
-                        acc = _mm512_fmadd_ps(_mm512_loadu_ps(in_row + ox + kx), _mm512_set1_ps(ker[ky * 3 + kx]), acc);
-                    }
-                }
+                acc = _mm512_fmadd_ps(_mm512_loadu_ps(row0 + ox + 0), k00, acc);
+                acc = _mm512_fmadd_ps(_mm512_loadu_ps(row0 + ox + 1), k01, acc);
+                acc = _mm512_fmadd_ps(_mm512_loadu_ps(row0 + ox + 2), k02, acc);
+                acc = _mm512_fmadd_ps(_mm512_loadu_ps(row1 + ox + 0), k10, acc);
+                acc = _mm512_fmadd_ps(_mm512_loadu_ps(row1 + ox + 1), k11, acc);
+                acc = _mm512_fmadd_ps(_mm512_loadu_ps(row1 + ox + 2), k12, acc);
+                acc = _mm512_fmadd_ps(_mm512_loadu_ps(row2 + ox + 0), k20, acc);
+                acc = _mm512_fmadd_ps(_mm512_loadu_ps(row2 + ox + 1), k21, acc);
+                acc = _mm512_fmadd_ps(_mm512_loadu_ps(row2 + ox + 2), k22, acc);
                 _mm512_storeu_ps(out_ptr + ox, acc);
             }
             for (; ox < W; ox += 8) {
                 __m256 acc = _mm256_setzero_ps();
-                for (int ky = 0; ky < 3; ++ky) {
-                    const float* in_row = in + (oy + ky) * in_stride;
-                    for (int kx = 0; kx < 3; ++kx) {
-                        acc = _mm256_fmadd_ps(_mm256_loadu_ps(in_row + ox + kx), _mm256_set1_ps(ker[ky * 3 + kx]), acc);
-                    }
-                }
+                acc = _mm256_fmadd_ps(_mm256_loadu_ps(row0 + ox + 0), y00, acc);
+                acc = _mm256_fmadd_ps(_mm256_loadu_ps(row0 + ox + 1), y01, acc);
+                acc = _mm256_fmadd_ps(_mm256_loadu_ps(row0 + ox + 2), y02, acc);
+                acc = _mm256_fmadd_ps(_mm256_loadu_ps(row1 + ox + 0), y10, acc);
+                acc = _mm256_fmadd_ps(_mm256_loadu_ps(row1 + ox + 1), y11, acc);
+                acc = _mm256_fmadd_ps(_mm256_loadu_ps(row1 + ox + 2), y12, acc);
+                acc = _mm256_fmadd_ps(_mm256_loadu_ps(row2 + ox + 0), y20, acc);
+                acc = _mm256_fmadd_ps(_mm256_loadu_ps(row2 + ox + 1), y21, acc);
+                acc = _mm256_fmadd_ps(_mm256_loadu_ps(row2 + ox + 2), y22, acc);
                 _mm256_storeu_ps(out_ptr + ox, acc);
             }
         }
         return;
     }
 
-    // K >= 5:
+    // K >= 5
     constexpr int TILE_H = 16;
     constexpr int TILE_W = 128;
 
@@ -269,6 +343,8 @@ void conv_optimized(const float* in, float* out, const float* ker,
             for (; oy <= h_end - 2; oy += 2) {
                 float* out0 = out + (oy + 0) * W;
                 float* out1 = out + (oy + 1) * W;
+                const float* base0 = in + oy * in_stride;
+                const float* base1 = base0 + in_stride;
 
                 int ox = tx;
                 for (; ox <= w_end - 64; ox += 64) {
@@ -277,12 +353,12 @@ void conv_optimized(const float* in, float* out, const float* ker,
                     __m512 a1_0 = _mm512_setzero_ps(), a1_1 = _mm512_setzero_ps();
                     __m512 a1_2 = _mm512_setzero_ps(), a1_3 = _mm512_setzero_ps();
 
-                    for (int ky = 0; ky < K; ++ky) {
-                        const float* in_row0 = in + (oy + ky) * in_stride;
-                        const float* in_row1 = in + (oy + 1 + ky) * in_stride;
-                        for (int kx = 0; kx < K; ++kx) {
-                            __m512 kval = _mm512_set1_ps(ker[ky * K + kx]);
-
+                    const float* in_row0 = base0;
+                    const float* in_row1 = base1;
+                    const float* kp = ker;
+                    for (int ky = 0; ky < K; ++ky, in_row0 += in_stride, in_row1 += in_stride) {
+                        for (int kx = 0; kx < K; ++kx, ++kp) {
+                            __m512 kval = _mm512_set1_ps(*kp);
                             __m512 v0_0 = _mm512_loadu_ps(in_row0 + ox + kx + 0);
                             __m512 v0_1 = _mm512_loadu_ps(in_row0 + ox + kx + 16);
                             __m512 v0_2 = _mm512_loadu_ps(in_row0 + ox + kx + 32);
@@ -318,11 +394,12 @@ void conv_optimized(const float* in, float* out, const float* ker,
                 for (; ox <= w_end - 16; ox += 16) {
                     __m512 a0 = _mm512_setzero_ps();
                     __m512 a1 = _mm512_setzero_ps();
-                    for (int ky = 0; ky < K; ++ky) {
-                        const float* in_row0 = in + (oy + ky) * in_stride;
-                        const float* in_row1 = in + (oy + 1 + ky) * in_stride;
-                        for (int kx = 0; kx < K; ++kx) {
-                            __m512 kval = _mm512_set1_ps(ker[ky * K + kx]);
+                    const float* in_row0 = base0;
+                    const float* in_row1 = base1;
+                    const float* kp = ker;
+                    for (int ky = 0; ky < K; ++ky, in_row0 += in_stride, in_row1 += in_stride) {
+                        for (int kx = 0; kx < K; ++kx, ++kp) {
+                            __m512 kval = _mm512_set1_ps(*kp);
                             a0 = _mm512_fmadd_ps(_mm512_loadu_ps(in_row0 + ox + kx), kval, a0);
                             a1 = _mm512_fmadd_ps(_mm512_loadu_ps(in_row1 + ox + kx), kval, a1);
                         }
@@ -334,11 +411,12 @@ void conv_optimized(const float* in, float* out, const float* ker,
                 for (; ox < w_end; ox += 8) {
                     __m256 a0 = _mm256_setzero_ps();
                     __m256 a1 = _mm256_setzero_ps();
-                    for (int ky = 0; ky < K; ++ky) {
-                        const float* in_row0 = in + (oy + ky) * in_stride;
-                        const float* in_row1 = in + (oy + 1 + ky) * in_stride;
-                        for (int kx = 0; kx < K; ++kx) {
-                            __m256 kval = _mm256_set1_ps(ker[ky * K + kx]);
+                    const float* in_row0 = base0;
+                    const float* in_row1 = base1;
+                    const float* kp = ker;
+                    for (int ky = 0; ky < K; ++ky, in_row0 += in_stride, in_row1 += in_stride) {
+                        for (int kx = 0; kx < K; ++kx, ++kp) {
+                            __m256 kval = _mm256_set1_ps(*kp);
                             a0 = _mm256_fmadd_ps(_mm256_loadu_ps(in_row0 + ox + kx), kval, a0);
                             a1 = _mm256_fmadd_ps(_mm256_loadu_ps(in_row1 + ox + kx), kval, a1);
                         }
@@ -350,23 +428,26 @@ void conv_optimized(const float* in, float* out, const float* ker,
 
             for (; oy < h_end; ++oy) {
                 float* out_ptr = out + oy * W;
+                const float* base = in + oy * in_stride;
                 int ox = tx;
                 for (; ox <= w_end - 16; ox += 16) {
                     __m512 acc = _mm512_setzero_ps();
-                    for (int ky = 0; ky < K; ++ky) {
-                        const float* in_row = in + (oy + ky) * in_stride;
-                        for (int kx = 0; kx < K; ++kx) {
-                            acc = _mm512_fmadd_ps(_mm512_loadu_ps(in_row + ox + kx), _mm512_set1_ps(ker[ky * K + kx]), acc);
+                    const float* in_row = base;
+                    const float* kp = ker;
+                    for (int ky = 0; ky < K; ++ky, in_row += in_stride) {
+                        for (int kx = 0; kx < K; ++kx, ++kp) {
+                            acc = _mm512_fmadd_ps(_mm512_loadu_ps(in_row + ox + kx), _mm512_set1_ps(*kp), acc);
                         }
                     }
                     _mm512_storeu_ps(out_ptr + ox, acc);
                 }
                 for (; ox < w_end; ox += 8) {
                     __m256 acc = _mm256_setzero_ps();
-                    for (int ky = 0; ky < K; ++ky) {
-                        const float* in_row = in + (oy + ky) * in_stride;
-                        for (int kx = 0; kx < K; ++kx) {
-                            acc = _mm256_fmadd_ps(_mm256_loadu_ps(in_row + ox + kx), _mm256_set1_ps(ker[ky * K + kx]), acc);
+                    const float* in_row = base;
+                    const float* kp = ker;
+                    for (int ky = 0; ky < K; ++ky, in_row += in_stride) {
+                        for (int kx = 0; kx < K; ++kx, ++kp) {
+                            acc = _mm256_fmadd_ps(_mm256_loadu_ps(in_row + ox + kx), _mm256_set1_ps(*kp), acc);
                         }
                     }
                     _mm256_storeu_ps(out_ptr + ox, acc);
