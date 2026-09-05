@@ -35,9 +35,7 @@ void conv_simd_256(const float* in, float* out, const float* ker, int H, int W, 
             for (int ky = 0; ky < K; ++ky) {
                 const float* in_row = in + (oy + ky) * in_stride;
                 for (int kx = 0; kx < K; ++kx) {
-                    __m256 kval = _mm256_set1_ps(ker[ky * K + kx]);
-                    __m256 inval = _mm256_loadu_ps(in_row + ox + kx);
-                    acc = _mm256_fmadd_ps(inval, kval, acc);
+                    acc = _mm256_fmadd_ps(_mm256_set1_ps(ker[ky * K + kx]), _mm256_loadu_ps(in_row + ox + kx), acc);
                 }
             }
             _mm256_storeu_ps(out_ptr + ox, acc);
@@ -86,4 +84,5 @@ void conv_simd(const float* in, float* out, const float* ker,
                int H, int W, int K) {
     // we expose the best performing version (512)
     conv_simd_512(in, out, ker, H, W, K);
+    // conv_simd_256(in, out, ker, H, W, K);
 }
