@@ -9,7 +9,7 @@ void conv_tile(const float* in, float* out, const float* ker,
 
     // Tile dimensions tuned for L1D Cache (48KB)
     constexpr int TILE_H = 16;
-    constexpr int TILE_W = 256;
+    constexpr int TILE_W = 128;
 
     for (int ty = 0; ty < H; ty += TILE_H) {
         const int h_end = (ty + TILE_H < H) ? (ty + TILE_H) : H;

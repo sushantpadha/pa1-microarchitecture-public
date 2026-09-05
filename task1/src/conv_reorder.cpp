@@ -10,12 +10,12 @@ void conv_reorder(const float* in, float* out, const float* ker,
     const int in_stride = W + 2 * p;
     memset(out, 0, H * W * sizeof(float));
 
-    for (int ky = 0; ky < K; ++ky) {
-        for (int kx = 0; kx < K; ++kx) {
-            float k_val = ker[ky * K + kx];
-            for (int oy = 0; oy < H; ++oy) {
-                const float* in_row = in + (oy + ky) * in_stride;
-                float* out_ptr = out + oy * W;
+    for (int oy = 0; oy < H; ++oy) {
+        float* out_ptr = out + oy * W;
+        for (int ky = 0; ky < K; ++ky) {
+            const float* in_row = in + (oy + ky) * in_stride;
+            for (int kx = 0; kx < K; ++kx) {
+                float k_val = ker[ky * K + kx];
                 for (int ox = 0; ox < W; ++ox) {
                     out_ptr[ox] += in_row[ox + kx] * k_val;
                 }
