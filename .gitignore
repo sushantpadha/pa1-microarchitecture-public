@@ -5,6 +5,11 @@ solution/
 .vscode/
 answers/.build/
 
+# working notes / answer drafts -- not part of submission
+/ISSUES.md
+/HANDOFF.md
+/answers/*.md
+
 # report build
 report/build/
 report.pdf
@@ -24,4 +29,5 @@ task2/llama
 **.tar
 **.gz
 **.out
+**.toc
 __pycache__
