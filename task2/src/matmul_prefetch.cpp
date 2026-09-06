@@ -20,9 +20,13 @@ void matmul_prefetch(const float* A, const float* B, float* C,
     // TODO: prefetch hints
     // IDEAS: for prefetch and optimized:
     // - there is row reuse across inner j iterations ; can we hoist
-    // - prefetch blocks of B?
-    // - prefetch blocks of C?
-    // - think about L1 blocking
+    // - prefetch blocks of A? can help
+    // - prefetch blocks of B? sounds bad
+    // - prefetch blocks of C? can work
+    // - increase NB and add tiling on K
+    //      - can reduce B memory pressure
+    //      - but increase C memory pressure
+    // - think about L1 blocking? MR*NR already good enough and no point in L1 prefetching
 
     constexpr int MR = 4;
     constexpr int NR = 2;
