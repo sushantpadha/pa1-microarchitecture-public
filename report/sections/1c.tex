@@ -1,18 +1,26 @@
 \section{Task 1C: SIMD}
 
 \setupnote
-Instruction counts are per call, from an isolated driver
-(\texttt{answers/scripts/conv\_width\_prof.cpp}) that runs one kernel with no
-naive call in the counted run.
+Instruction counts are per call, measured using an isolated driver
+(\texttt{answers/scripts/conv\_width\_prof.cpp}) that runs only the selected
+kernel during the counted run.
 
 \subsection{SIMD implementation}
 
-\texttt{conv\_simd.cpp} holds three variants -- \texttt{conv\_simd\_128} (4 floats
-per vector), \texttt{\_256} (8), \texttt{\_512} (16) -- all using
-\texttt{conv\_reorder}'s loop order with \texttt{ox} stepped by the vector width.
-Each tap is: broadcast the weight (\texttt{set1}), load the shifted input window
-(\texttt{loadu}, unaligned since it starts at \texttt{ox+kx}), and one
-\texttt{fmadd}. \texttt{conv\_simd} exposes the 512-bit one, the fastest here.
+\texttt{conv\_simd.cpp} contains three SIMD variants:
+\texttt{conv\_simd\_128}, \texttt{conv\_simd\_256}, and
+\texttt{conv\_simd\_512}, processing 4, 8, and 16 floats per vector
+respectively. They are built directly from the naive convolution, with the
+\texttt{ox} loop vectorized.
+
+Adjacent output pixels use adjacent input elements, so the \texttt{ox}
+dimension can be vectorized without changing the convolution's access
+pattern. Each vector iteration computes several neighboring output pixels
+simultaneously.
+
+For each kernel tap, the code broadcasts the scalar weight, loads the
+corresponding input values, and performs a vector FMA. The vector
+accumulator is then stored to the output.
 
 \subsection{Instruction count (naive)}
 
@@ -30,16 +38,19 @@ $N$ & K=3 & K=5 \\
 \end{tabular}
 \end{center}
 
-Roughly $H \cdot W \cdot K \cdot K$ FMAs plus loop and address overhead.
+The instruction count grows approximately as $N^2K^2$, since each output
+pixel requires $K^2$ multiply-add operations in addition to loop and address
+overhead.
 
 \subsection{SIMD instruction count and speedup}
 
-Per call, $N \times N$, K=3:
+For $N\times N$, K=3:
 
 \begin{center}
 \begin{tabular}{@{}lcccc@{}}
 \toprule
-width & $N{=}1024$ instr & reduction & $N{=}1024$ speedup & $N{=}2048$ speedup \\
+width & $N{=}1024$ instr & instruction reduction &
+$N{=}1024$ speedup & $N{=}2048$ speedup \\
 \midrule
 naive (1)    & 98.0e6 & 1.0x  & 1.0x & 1.0x \\
 128-bit (4)  & 23.0e6 & 4.3x  & 4.0x & 3.9x \\
@@ -49,33 +60,64 @@ naive (1)    & 98.0e6 & 1.0x  & 1.0x & 1.0x \\
 \end{tabular}
 \end{center}
 
+The instruction count falls as SIMD width increases because each vector
+instruction performs the work of multiple scalar instructions. The reduction
+is smaller than the ideal lane count because loop control, address
+calculations, broadcasts, loads, stores, and other overhead remain.
+
 \begin{figure}[h]\centering
   \includegraphics[width=\textwidth]{simd_width.png}
-  \caption{Speedup vs $N$ per width (K=3 and K=5), and the instruction-count
-  reduction (K=3).}
+  \caption{Speedup versus matrix size for different SIMD widths, together
+  with instruction-count reduction for K=3.}
 \end{figure}
+
+\subsection{Across matrix sizes}
+
+SIMD provides substantial speedup across the tested matrix sizes. At
+$N=1024$, K=3, the measured speedups are approximately $4.0\times$,
+$7.8\times$, and $9.6\times$ for 128-, 256-, and 512-bit SIMD respectively.
+
+The speedup is smaller than the instruction-count reduction because not all
+instructions are vectorized. As SIMD width increases, non-vectorized
+overhead and memory accesses become a larger fraction of execution time.
+
+For larger matrices, the speedup can decrease as memory and cache effects
+become more significant. For example, the 512-bit K=3 speedup decreases
+from $9.6\times$ at $N=1024$ to $6.9\times$ at $N=2048$.
 
 \subsection{Questions}
 
-\textbf{1. Change in instruction count. Justify.}
-The 512-bit kernel runs $\sim$13x fewer instructions at K=3, $\sim$16x fewer at
-K=5 -- close to the lane counts of 4 / 8 / 16. It falls a little short at K=3
-because the \texttt{set1} broadcast, the address math, and the \texttt{ky, kx,
-ox} loop checks stay scalar. K=5 lands almost on the lane count because it has 25
-taps per pixel, so the vectorized load-FMA-store is a bigger share of the work.
+\textbf{1. Report the change in instruction count. Justify.}
 
-\textbf{2. Speedup, and what contributed.}
-Yes -- $\sim$9.6x at 512-bit for small to mid $N$, $\sim$4x / $\sim$7.8x at
-128 / 256-bit. Cutting instructions $\sim$13x cuts time $\sim$9.6x: the naive
-kernel was compute-bound, so fewer instructions map almost 1:1 to less time.
-(Contrast Task 2B's SGEMM, which is load-bound, where the same cut gave a much
-smaller time win.) At $N \geq 2048$, K=3 the speedup drops to $\sim$7x -- the $K$
-input rows spill out of L1 and the kernel waits on memory. K=5 keeps $\sim$9x
-because it does more arithmetic per byte.
+At $N=1024$, K=3, the naive implementation executes approximately
+$98.0$ million instructions, compared with $23.0$, $12.8$, and $7.7$
+million for the 128-, 256-, and 512-bit versions. This corresponds to
+instruction-count reductions of $4.3\times$, $7.7\times$, and $12.7\times$.
 
-\textbf{3. Which SIMD intrinsics, and why.}
-\texttt{\_mm512\_loadu\_ps} (unaligned load -- the window starts at
-\texttt{ox+kx}), \texttt{\_mm512\_set1\_ps} (broadcast the one weight to all 16
-lanes), \texttt{\_mm512\_fmadd\_ps} (one instruction for the multiply-accumulate,
-at full throughput), \texttt{\_mm512\_setzero\_ps} / \texttt{\_mm512\_storeu\_ps}
-for the accumulator and the write-back.
+The reduction comes from computing multiple output pixels with each SIMD
+instruction: 4, 8, or 16 pixels for 128-, 256-, and 512-bit vectors.
+
+\textbf{2. Did you achieve any speedup? If so, how much, and what
+contributed to it?}
+
+Yes. At $N=1024$, K=3, the speedups are approximately $4.0\times$,
+$7.8\times$, and $9.6\times$ for 128-, 256-, and 512-bit SIMD.
+
+The main benefit is parallel computation of neighboring output pixels.
+Since adjacent outputs use adjacent input values, the \texttt{ox} loop is
+well suited to SIMD. The speedup is less than the instruction-count
+reduction because some loop, address, and memory instructions remain
+non-vectorized.
+
+\textbf{3. Which SIMD intrinsics did you use? Justify your choice.}
+
+\texttt{\_mm\{,256,512\}\_loadu\_ps} loads the input values. The unaligned
+form is used because \texttt{in\_row + ox + kx} is not guaranteed to be
+aligned.
+
+\texttt{\_mm\{,256,512\}\_set1\_ps} broadcasts one kernel coefficient to
+all lanes, while \texttt{\_mm\{,256,512\}\_fmadd\_ps} performs the
+multiply-add required by each convolution tap.
+
+The corresponding \texttt{setzero} and \texttt{storeu} intrinsics initialize
+the accumulator and write the resulting output vector.

@@ -2,72 +2,110 @@
 
 \subsection{Setup}
 
-\begin{itemize}\setlength\itemsep{1pt}
-  \item One SGEMM dot-product micro-kernel built at four widths -- scalar, SSE
-    (128), AVX2 (256), AVX-512 (512). Only the vector type changes; the register
-    tile (4 rows of $A$ x 2 rows of $B$) and loop order stay fixed, so any
-    difference is due to width alone.
-  \item Graded \texttt{matmul\_simd.cpp} is the AVX2 one, pinned flags. SSE and
-    AVX-512 are separate ungraded files. No 64-bit: x86-64 has no 64-bit
-    \texttt{float} SIMD.
-  \item Instruction counts per call, from a driver with no naive reference in the
-    counted run. Machine: Ryzen 7 7840HS, one core.
-\end{itemize}
+Four versions of the SGEMM dot-product micro-kernel were evaluated: scalar,
+128-bit SSE, 256-bit AVX2, and 512-bit AVX-512. The register tile and loop
+structure were kept fixed so that the main difference between versions is the
+SIMD width. The graded \texttt{matmul\_simd.cpp} uses \textbf{512-bit AVX-512};
+the scalar, SSE, and AVX2 versions were used for comparison. Instruction counts
+are measured per call using an isolated driver with no reference implementation
+in the counted run.
+The experiments were run on one core of a Ryzen 7 7840HS.
 
-\subsection{Table 2.1}
+\subsection{Results}
 
-Square problems, $M = N = K$. 256 fits L2, 1024 spills L2, 2048 is past L3.
+Square matrices with $M=N=K$ were tested. Each entry reports
+\textit{instructions / execution time (ms) / speedup}.
 
 \begin{center}
-\begin{tabular}{@{}llccc@{}}
+\begin{tabular}{@{}lccc@{}}
 \toprule
-Metric & width (bits) & 256 & 1024 & 2048 \\
+SIMD width & $N=256$ & $N=1024$ & $N=2048$ \\
 \midrule
-No SIMD -- instructions & 1 & 5.96e7 & 3.77e9 & 3.01e10 \\
-No SIMD -- time (ms)    & 1 & 2.17   & 149.98 & 1260.03 \\
-\midrule
-SIMD -- instructions & 128 & 9.86e6 & 5.82e8 & 4.61e9 \\
-                     & 256 & 5.61e6 & 3.00e8 & 2.34e9 \\
-                     & 512 & 3.65e6 & 1.62e8 & 1.22e9 \\
-SIMD -- time (ms)    & 128 & 0.58 & 35.85 & 404.06 \\
-                     & 256 & 0.30 & 21.32 & 361.33 \\
-                     & 512 & 0.28 & 17.83 & 340.93 \\
-\midrule
-Speedup vs no SIMD & 128 & 3.7x & 4.2x & 3.1x \\
-                   & 256 & 7.2x & 7.0x & 3.5x \\
-                   & 512 & 7.7x & 8.4x & 3.7x \\
+No SIMD &
+$5.96e7$ / 2.17 / 1.0x &
+$3.77e9$ / 149.98 / 1.0x &
+$3.01e10$ / 1260.03 / 1.0x \\
+
+128-bit &
+$9.86e6$ / 0.58 / 3.7x &
+$5.82e8$ / 35.85 / 4.2x &
+$4.61e9$ / 404.06 / 3.1x \\
+
+256-bit &
+$5.61e6$ / 0.30 / 7.2x &
+$3.00e8$ / 21.32 / 7.0x &
+$2.34e9$ / 361.33 / 3.5x \\
+
+512-bit &
+$3.65e6$ / 0.28 / 7.7x &
+$1.62e8$ / 17.83 / 8.4x &
+$1.22e9$ / 340.93 / 3.7x \\
 \bottomrule
 \end{tabular}
 \end{center}
 
 \begin{figure}[h]\centering
   \includegraphics[width=\textwidth]{task2b.png}
-  \caption{Speedup and instruction-count reduction vs size, per width.}
+  \caption{Speedup and instruction-count reduction for different SIMD widths
+  and matrix sizes.}
 \end{figure}
 
 \subsection{Findings}
 
-\begin{itemize}
-  \item \textbf{Instructions fall roughly with the lane count} -- $\sim$6.5x /
-    13x / 25x. Time speedup is smaller ($\sim$4x / 7x / 8x) because the kernel
-    does 6 loads per 8 FMAs, so it is load-bound, not FMA-bound.
-  \item \textbf{512-bit barely beats 256-bit} (7.0x to 8.4x at $N = 1024$).
-    Zen 4 splits a 512-bit FMA into two 256-bit halves, so it cuts instructions,
-    not cycles.
-  \item \textbf{At $N = 2048$ all widths collapse to $\sim$3x.} The un-blocked
-    kernel re-streams the 16 MiB $B$ matrix from DRAM per $A$-block, so it is
-    memory-bound and width stops mattering. Cache blocking (Task 2A) fixes this.
-\end{itemize}
+Increasing SIMD width substantially reduces the instruction count. At
+$N=1024$, instruction count is reduced by about $6.5\times$, $12.6\times$,
+and $23.3\times$ for 128-, 256-, and 512-bit SIMD respectively. These
+reductions are close to the corresponding SIMD lane counts of 4, 8, and 16,
+with the difference coming from scalar loop, address, and reduction overhead.
+
+The reduction in execution time is smaller than the reduction in instruction
+count. The micro-kernel performs multiple loads for every group of FMAs, so
+memory operations and data movement become important once the arithmetic is
+vectorized. Consequently, increasing SIMD width does not provide a
+proportional speedup.
+
+At $N=256$--$1024$, AVX-512 gives the best performance, reaching a maximum
+speedup of $8.4\times$ at $N=1024$, and it is the width used by the graded
+kernel. Its advantage over AVX2 is modest: at $N=1024$, AVX-512 gives
+$8.4\times$ versus $7.0\times$ for AVX2 despite doubling the SIMD width. On this
+processor, 512-bit operations are handled internally using narrower execution
+resources, so the wider instructions mainly reduce instruction count rather than
+providing a proportional increase in throughput -- but that reduction, plus the
+smaller advantage at $N=1024$, is enough to make AVX-512 the better choice.
+
+At $N=2048$, speedup drops for all SIMD widths to about $3$--$4\times$. The
+larger matrices put substantially more pressure on the cache hierarchy and
+memory subsystem, reducing the benefit of wider SIMD instructions. This is
+why SIMD alone is less effective at large matrix sizes; cache blocking is
+needed to reduce the memory traffic.
 
 \subsection{Questions}
 
-\textbf{1. Speedup trends across size and width.}
-Wider is faster everywhere, with diminishing returns (not the 4 / 8 / 16x the
-lanes suggest). Roughly flat across sizes until the kernel goes DRAM-bound near
-$N = 2048$, where all widths drop to $\sim$3x -- memory bandwidth is the limit
-there, not width.
+\textbf{1. What trends are observed in speedup?}
 
-\textbf{2. Best width.}
-AVX-512 nominally ($\sim$8.4x at $N = 1024$), but only $\sim$1.2x over AVX2 for
-twice the lanes. AVX2 (256-bit) is the practical choice, and what the graded
-kernel uses.
+Speedup increases with SIMD width for all tested matrix sizes. For
+$N=256$--$1024$, 512-bit SIMD achieves about $7.7$--$8.6\times$ speedup,
+while 256-bit SIMD achieves about $7.0$--$7.2\times$. At $N=2048$, speedup
+drops to about $3$--$4\times$ for all widths because memory-system effects
+become dominant.
+
+\textbf{2. Which SIMD width achieves the maximum speedup?}
+
+The maximum measured speedup is achieved with 512-bit AVX-512: approximately
+$8.4\times$ at $N=1024$. This is the width used by the graded
+\texttt{matmul\_simd.cpp}. AVX2 reaches about $7.0\times$ at the same size, so
+most of the benefit comes from the first 256 bits of width; the last doubling
+mainly cuts instruction count.
+
+\subsection{SIMD intrinsics}
+
+The graded kernel uses load instructions to bring contiguous groups of
+sixteen floats into 512-bit AVX-512 registers, followed by
+\texttt{\_mm512\_fmadd\_ps} to perform the multiply-accumulate operation on all
+sixteen elements in parallel. Separate vector accumulators are maintained for
+the $4\times2$ register tile, and the accumulated vectors are horizontally
+reduced to scalar results with \texttt{\_mm512\_reduce\_add\_ps} before storing
+them in $C$. This structure allows the same loaded vector to be reused across
+multiple output accumulators and reduces the number of instructions required
+for the dot products. The AVX2 version is identical apart from using 256-bit
+registers and \texttt{\_mm256\_fmadd\_ps} on eight floats at a time.

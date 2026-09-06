@@ -4,44 +4,58 @@
 
 \subsection{Combined implementation}
 
-\texttt{conv\_optimized} stacks all four techniques: loop reordering, loop
-unrolling, cache tiling, and 512-bit SIMD. It is the ``tiling + SIMD'' line in
-the plot, with reorder and unroll on top. Speedup vs naive, K=3:
+\texttt{conv\_optimized} combines loop reordering, loop unrolling, tiling, and
+512-bit SIMD. For K=3, the computation is processed four output rows at a
+time, while each inner iteration processes 32 output columns using two
+512-bit vectors. The kernel weights are broadcast once outside the main loops,
+and the four output rows use separate accumulators. This increases instruction
+level parallelism while allowing each SIMD instruction to compute 16 output
+elements at once.
+
+For K$\geq$5, the implementation uses $16\times128$ tiles, processes two output
+rows at a time, and uses 512-bit SIMD with four vectors per iteration. The
+larger kernels benefit from tiling because it keeps the active input region
+small enough for the cache while SIMD handles multiple output elements in
+parallel.
+
+Speedup over the naive implementation for K=3, from high-rep isolated timing
+(min task-clock over 5 trials; the harness median of 7 is too noisy for the
+sub-millisecond SIMD and combined kernels):
 
 \begin{center}
 \begin{tabular}{@{}lccccc@{}}
 \toprule
 $N$ & reorder & unroll & tile & SIMD & combined \\
 \midrule
-256  & 1.47x & 2.48x & 1.34x & 9.79x & 24.0x \\
-512  & 1.43x & 2.67x & 1.40x & 9.51x & 23.1x \\
-1024 & 1.39x & 2.61x & 1.30x & 8.97x & 20.0x \\
-2048 & 1.25x & 2.32x & 1.36x & 7.42x & 9.6x \\
+256  & 1.42x & 2.60x & 0.99x & 9.31x & 22.3x \\
+512  & 1.36x & 2.35x & 0.99x & 9.14x & 19.2x \\
+1024 & 1.33x & 2.38x & 1.00x & 8.65x & 16.3x \\
+2048 & 1.28x & 2.42x & 0.99x & 5.84x & 8.7x \\
 \bottomrule
 \end{tabular}
 \end{center}
 
 \begin{figure}[h]\centering
   \includegraphics[width=0.8\textwidth]{technique_compare.png}
-  \caption{Speedup of each technique vs matrix size, K=3.}
+  \caption{Speedup of each optimization technique and the combined implementation
+  versus matrix size, K=3.}
 \end{figure}
 
 \subsection{Findings}
 
-\begin{itemize}
-  \item \textbf{Each technique kills a different bottleneck.} Reorder fixes the
-    loop structure, unroll hides FMA latency, tiling protects L1 reuse, SIMD does
-    16 columns per instruction. SIMD is the big one because the naive kernel is
-    compute-bound.
-  \item \textbf{Combined beats every single technique, and beats their sum.} At
-    $N = 1024$ the combined speedup is 20.0x; the four individual speedups add to
-    only $1.39 + 2.61 + 1.30 + 8.97 = 14.3$x. SIMD alone still runs a naive-style
-    loop with redundant address math; put the good loop structure and tiling
-    under it and the vector units stay fed. Instruction count shows it: at
-    $N = 1024$ K=3, naive is 1.98e9, SIMD alone is 176e6, combined is 94.4e6 --
-    about half of SIMD alone.
-  \item \textbf{The synergy is gone at $N = 2048$.} Combined is 9.6x, below the
-    sum $1.25 + 2.32 + 1.36 + 7.42 = 12.4$x. The 16 MiB output no longer fits L3,
-    so the kernel is memory-bound and no technique helps much. Same trend as
-    every earlier stage: the speedup fades once $N$ passes the last cache level.
-\end{itemize}
+The combined implementation is substantially faster than any individual
+optimization. At $N=1024$, it achieves a $16.3\times$ speedup, compared with
+$8.65\times$ for SIMD alone. The instruction count also decreases from
+$1.98\times10^9$ for the naive implementation to $176\times10^6$ for SIMD
+alone and $94.4\times10^6$ for the combined implementation.
+
+The main improvement comes from combining SIMD with loop restructuring.
+SIMD processes 16 floats per instruction, while unrolling across multiple
+output rows allows the same loaded input vectors to contribute to several
+outputs and provides more independent accumulators. Reordering and hoisting
+row and kernel pointers also reduce address and loop overhead. Tiling keeps
+the active region bounded for larger kernels.
+
+At $N=2048$, the combined speedup falls to $8.7\times$. The output is large
+enough to exceed the last-level cache, increasing memory traffic and reducing
+the benefit of the compute optimizations.

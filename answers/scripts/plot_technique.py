@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-# Task 1D plot. Reads answers/data/stages.csv, writes
-# answers/plots/technique_compare.png: speedup vs matrix size, one line per
-# technique, at K=3.
+# Task 1D plot. Reads answers/data/technique_k3.csv (high-rep isolated timing,
+# min task-clock ratio vs naive -- the harness median of 7 is too noisy for the
+# sub-ms SIMD/optimized kernels). Writes answers/plots/technique_compare.png:
+# speedup vs matrix size, one line per technique, at K=3.
 import csv, os
 import matplotlib
 matplotlib.use("Agg")
@@ -21,8 +22,8 @@ TECHNIQUES = [
     ("optimized", "tiling + SIMD (all combined)"),
 ]
 
-with open(os.path.join(DATA, "stages.csv")) as f:
-    rows = [r for r in csv.DictReader(f) if int(r["k"]) == K]
+with open(os.path.join(DATA, "technique_k3.csv")) as f:
+    rows = list(csv.DictReader(f))
 
 sizes = sorted({int(r["size"]) for r in rows})
 

@@ -34,7 +34,9 @@ def instr_red(w, k):
     return sz, [n / i for n, i in zip(nin, ins)]
 
 
-fig, ax = plt.subplots(1, 3, figsize=(16, 4.5))
+fig, ax = plt.subplots(2, 2, figsize=(13, 10))
+ax = ax.flatten()
+ax[3].axis("off")
 
 for w in widths:
     ax[0].plot(*speedup(w, 3), "o-", label=f"{w}-bit")
@@ -47,7 +49,7 @@ ax[1].set_title("Instruction-count reduction (K=3)")
 ax[1].set_ylabel("naive_instr / simd_instr")
 ax[2].set_title("Speedup vs naive (K=5)")
 ax[2].set_ylabel("naive_ms / simd_ms")
-for a in ax:
+for a in ax[:3]:
     a.set_xlabel("N (NxN)")
     a.axhline(1, ls="--", c="grey")
     a.grid(True, alpha=0.3)

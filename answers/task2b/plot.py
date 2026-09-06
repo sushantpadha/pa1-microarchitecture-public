@@ -21,7 +21,9 @@ def ms(w, s):
 def instr(w, s):
     return next(float(r["instructions"]) for r in rows if r["width"] == w and int(r["size"]) == s)
 
-fig, ax = plt.subplots(1, 3, figsize=(16, 4.5))
+fig, ax = plt.subplots(2, 2, figsize=(13, 10))
+ax = ax.flatten()
+ax[3].axis("off")
 
 for w in widths:
     ax[0].plot(sizes, [ms("scalar", s) / ms(w, s) for s in sizes], "o-", label=w)
@@ -44,7 +46,7 @@ ax[2].set_title("Speedup by width, selected sizes")
 ax[2].set_xticks([i + 1.5 * bw for i in x]); ax[2].set_xticklabels(bar_sizes)
 ax[2].set_xlabel("M=N=K"); ax[2].set_ylabel("speedup vs scalar")
 
-for a in ax:
+for a in ax[:3]:
     a.grid(True, alpha=0.3); a.legend(fontsize=8)
 fig.suptitle("Task 2B: SIMD width study (register-tiled dot-product kernel, taskset -c 1)")
 fig.tight_layout()

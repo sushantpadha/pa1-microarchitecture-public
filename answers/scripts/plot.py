@@ -34,7 +34,9 @@ def tile_sweep():
     panels = [("speedup", "speedup vs naive", "RdYlGn"),
               ("mpki", "L1-D MPKI", "RdYlGn_r"),
               ("miss_pct", "L1-D miss rate (%)", "RdYlGn_r")]
-    fig, ax = plt.subplots(1, 3, figsize=(15, 4.6))
+    fig, ax = plt.subplots(2, 2, figsize=(12, 10))
+    ax = ax.flatten()
+    ax[3].axis("off")
     for a, (f, title, cmap) in zip(ax, panels):
         m = cell(f)
         im = a.imshow(m, cmap=cmap, aspect="auto")
@@ -73,10 +75,12 @@ def tile_vs_size():
     ax[0].set_title("L1-D MPKI vs matrix size"); ax[0].set_ylabel("MPKI")
     ax[1].set_title("Speedup vs matrix size"); ax[1].set_ylabel("tiled / naive")
     ax[1].axhline(1.0, ls="--", c="grey")
-    n_fit = L1_KIB * 1024 / (3 * 4)  # K input rows = L1
+    # (K input rows + 1 output row) x 4 bytes = L1  ->  N = 32KiB / ((K+1)*4)
+    n_fit = L1_KIB * 1024 / ((3 + 1) * 4)
     for a in ax:
         a.set_xlabel("N (NxN, K=3)"); a.grid(True, alpha=0.3)
-        a.axvline(n_fit, ls=":", c="red", alpha=0.6, label=f"K rows = L1 (N~{n_fit:.0f})")
+        a.axvline(n_fit, ls=":", c="red", alpha=0.6,
+                  label=f"K rows + out row = L1 (N~{n_fit:.0f})")
         a.legend(fontsize=8)
     fig.suptitle("Task 1B part 3: 2D-tiled convolution vs matrix size, K=3")
     fig.tight_layout()
