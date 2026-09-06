@@ -46,6 +46,25 @@ PLOTS=(
 
 [ "$BUILD" = 1 ] && { echo ">> make"; make; }
 
+# --- Check A: prefetch_raw must not be a live objective ------------------------
+# matmul_prefetch_raw is a local-only extra stage. Its hooks in the Makefile /
+# header / main.cpp must be commented out before submission (the .cpp file itself
+# may stay). Fail if any uncommented reference remains.
+praw=0
+for f in task2/include/matmul.h task2/Makefile task2/src/main.cpp; do
+  live="$(grep -nE 'prefetch_raw' "$f" 2>/dev/null | grep -vE ':[[:space:]]*(//|#|\*|/\*)' || true)"
+  [ -z "$live" ] || { echo "ERROR  uncommented prefetch_raw in $f:"; echo "$live" | sed 's/^/         /'; praw=1; }
+done
+[ "$praw" = 0 ] || { echo; echo "comment out the prefetch_raw hooks above before submitting"; exit 1; }
+
+# --- Flag B: plots/ is populated by hand --------------------------------------
+echo
+echo ">> plots/ must be populated MANUALLY before submitting."
+echo "   The report figures live in answers/plots/ under different names."
+echo "   You must verify each figure is the intended one and copy it to plots/"
+echo "   with the canonical name below. This script only checks they exist."
+echo
+
 miss=0
 for src in "${!FILES[@]}"; do
   [ -s "$src" ] || { echo "MISSING  $src"; miss=1; }
