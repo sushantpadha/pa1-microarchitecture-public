@@ -7,31 +7,26 @@ void conv_tile(const float* in, float* out, const float* ker,
     const int in_stride = W + 2 * p;
 
     constexpr int TILE_H = 4;
-    constexpr int TILE_W = 128;
+    constexpr int TILE_W = 512;
 
+    // tile_y tile_x oy ox ky kx  -- naive per-pixel accumulate, blocked
     for (int ty = 0; ty < H; ty += TILE_H) {
         const int h_end = (ty + TILE_H < H) ? (ty + TILE_H) : H;
-        
+
         for (int tx = 0; tx < W; tx += TILE_W) {
             const int w_end = (tx + TILE_W < W) ? (tx + TILE_W) : W;
 
             for (int oy = ty; oy < h_end; ++oy) {
-                float* out_ptr = out + oy * W;
-
-                // Initialize the block of `out` we are about to compute
                 for (int ox = tx; ox < w_end; ++ox) {
-                    out_ptr[ox] = 0.0f;
-                }
-
-                for (int ky = 0; ky < K; ++ky) {
-                    const float* in_row = in + (oy + ky) * in_stride;
-                    for (int kx = 0; kx < K; ++kx) {
-                        float k_val = ker[ky * K + kx];
-                        
-                        for (int ox = tx; ox < w_end; ++ox) {
-                            out_ptr[ox] += in_row[ox + kx] * k_val;
+                    float acc = 0.0f;
+                    for (int ky = 0; ky < K; ++ky) {
+                        const float* in_row = in + (oy + ky) * in_stride + ox;
+                        const float* k_row = ker + ky * K;
+                        for (int kx = 0; kx < K; ++kx) {
+                            acc += in_row[kx] * k_row[kx];
                         }
                     }
+                    out[oy * W + ox] = acc;
                 }
             }
         }
