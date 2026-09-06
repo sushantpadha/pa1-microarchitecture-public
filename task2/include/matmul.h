@@ -37,6 +37,16 @@ void matmul_simd(const float* A, const float* B, float* C,
                  int M, int N, int K, int lda, int ldb, int ldc);
 void matmul_prefetch(const float* A, const float* B, float* C,
                      int M, int N, int K, int lda, int ldb, int ldc);
+// 256-bit (AVX2) and 512-bit (AVX-512F) variants of the two SIMD stages.
+// matmul_simd / matmul_prefetch above dispatch to the _avx512 versions.
+void matmul_simd_avx2(const float* A, const float* B, float* C,
+                      int M, int N, int K, int lda, int ldb, int ldc);
+void matmul_simd_avx512(const float* A, const float* B, float* C,
+                        int M, int N, int K, int lda, int ldb, int ldc);
+void matmul_prefetch_avx2(const float* A, const float* B, float* C,
+                          int M, int N, int K, int lda, int ldb, int ldc);
+void matmul_prefetch_avx512(const float* A, const float* B, float* C,
+                            int M, int N, int K, int lda, int ldb, int ldc);
 // prefetch_raw: matmul_prefetch's tiling + prefetch structure, scalar (no SIMD). Dev-only.
 void matmul_prefetch_raw(const float* A, const float* B, float* C,
                          int M, int N, int K, int lda, int ldb, int ldc);

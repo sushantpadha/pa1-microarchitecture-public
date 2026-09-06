@@ -6,11 +6,12 @@
 #   -O2                 realistic scalar optimization (inlining, register allocation)
 #   -fno-tree-vectorize compiler auto-vectorization is OFF, so the SIMD stage is YOUR job
 #   -mavx2 -mfma        enable the AVX2 + FMA intrinsics your simd/prefetch/optimized use
+#   -mavx512f           enable the 512-bit variants (matmul_{simd,prefetch}_avx512)
 #
 # Do NOT add -march=native or -ftree-vectorize: the autograder uses exactly these flags.
 
 CXX      := g++
-CXXFLAGS := -std=c++17 -O2 -fno-tree-vectorize -mavx2 -mfma -Iinclude -Wall
+CXXFLAGS := -std=c++17 -O2 -fno-tree-vectorize -mavx2 -mavx512f -mfma -Iinclude -Wall
 LDFLAGS  :=
 
 BIN          := bin
