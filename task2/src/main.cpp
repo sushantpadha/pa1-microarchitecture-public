@@ -5,6 +5,7 @@
 //
 //     ./bin/matmul simd                   # naive vs simd, default size
 //     ./bin/matmul prefetch 1024 1024 1024    # custom M N K
+//     ./bin/matmul prefetch_raw 1024 1024 1024  # tiling+prefetch, no SIMD (dev-only, unscored)
 //     ./bin/matmul prefetch 1024 1024 1024 42 # ... and a custom RNG seed
 //     ./bin/matmul all 512 512 512        # every stage on a custom workload (no score)
 //     ./bin/matmul help                   # usage
@@ -69,10 +70,11 @@ static const Stage kStages[] = {
     {"naive (ref)", "naive", matmul_naive, false},
     {"simd", "simd", matmul_simd, true},
     {"prefetch", "prefetch", matmul_prefetch, true},
+    {"prefetch_raw", "prefetch_raw", matmul_prefetch_raw, false},  // dev-only: no-SIMD variant
     {"optimized", "optimized", matmul_optimized, true},
 };
 static constexpr int kNumStages = sizeof(kStages) / sizeof(kStages[0]);
-static constexpr int kNumScored = kNumStages - 1;  // all but naive
+static constexpr int kNumScored = kNumStages - 2;  // all but naive and prefetch_raw
 
 // ------------------------------- one workload ------------------------------
 // only   : nullptr / "all" -> every stage; otherwise just naive + the named stage.
@@ -175,7 +177,7 @@ static void usage(const char* prog) {
     std::printf("  %s                        full graded run (score printed)\n", prog);
     std::printf("  %s <stage> [M N K] [seed]     check one stage on a workload\n", prog);
     std::printf("  %s all [M N K] [seed]         run every stage (no score)\n", prog);
-    std::printf("\nstage: naive | simd | prefetch | optimized | all\n");
+    std::printf("\nstage: naive | simd | prefetch | prefetch_raw | optimized | all\n");
     std::printf("M, N, K default to %d; seed defaults to %u. All sizes must be positive.\n",
                 kDefN, kDefSeed);
     std::printf("\nExamples:\n");

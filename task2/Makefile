@@ -16,7 +16,7 @@ LDFLAGS  :=
 BIN          := bin
 MAIN         := src/main.cpp
 STUDENT_SRC  := src/matmul_naive.cpp src/matmul_simd.cpp src/matmul_prefetch.cpp \
-                src/matmul_optimized.cpp
+                src/matmul_prefetch_raw.cpp src/matmul_optimized.cpp
 
 # Instructor-only: reference implementations used to calibrate/regress the tiers.
 SOLUTION_SRC := src/matmul_naive.cpp solution/matmul_simd.cpp solution/matmul_prefetch.cpp \
