@@ -1,0 +1,81 @@
+\section{Task 1C: SIMD}
+
+\setupnote
+Instruction counts are per call, from an isolated driver
+(\texttt{answers/scripts/conv\_width\_prof.cpp}) that runs one kernel with no
+naive call in the counted run.
+
+\subsection{SIMD implementation}
+
+\texttt{conv\_simd.cpp} holds three variants -- \texttt{conv\_simd\_128} (4 floats
+per vector), \texttt{\_256} (8), \texttt{\_512} (16) -- all using
+\texttt{conv\_reorder}'s loop order with \texttt{ox} stepped by the vector width.
+Each tap is: broadcast the weight (\texttt{set1}), load the shifted input window
+(\texttt{loadu}, unaligned since it starts at \texttt{ox+kx}), and one
+\texttt{fmadd}. \texttt{conv\_simd} exposes the 512-bit one, the fastest here.
+
+\subsection{Instruction count (naive)}
+
+\begin{center}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+$N$ & K=3 & K=5 \\
+\midrule
+256  & 6.3e6  & 13.8e6 \\
+512  & 24.6e6 & 54.5e6 \\
+1024 & 98.0e6 & 218e6 \\
+2048 & 392e6  & 870e6 \\
+4096 & 1.57e9 & 3.48e9 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Roughly $H \cdot W \cdot K \cdot K$ FMAs plus loop and address overhead.
+
+\subsection{SIMD instruction count and speedup}
+
+Per call, $N \times N$, K=3:
+
+\begin{center}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+width & $N{=}1024$ instr & reduction & $N{=}1024$ speedup & $N{=}2048$ speedup \\
+\midrule
+naive (1)    & 98.0e6 & 1.0x  & 1.0x & 1.0x \\
+128-bit (4)  & 23.0e6 & 4.3x  & 4.0x & 3.9x \\
+256-bit (8)  & 12.8e6 & 7.7x  & 7.8x & 6.2x \\
+512-bit (16) & 7.7e6  & 12.7x & 9.6x & 6.9x \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[h]\centering
+  \includegraphics[width=\textwidth]{simd_width.png}
+  \caption{Speedup vs $N$ per width (K=3 and K=5), and the instruction-count
+  reduction (K=3).}
+\end{figure}
+
+\subsection{Questions}
+
+\textbf{1. Change in instruction count. Justify.}
+The 512-bit kernel runs $\sim$13x fewer instructions at K=3, $\sim$16x fewer at
+K=5 -- close to the lane counts of 4 / 8 / 16. It falls a little short at K=3
+because the \texttt{set1} broadcast, the address math, and the \texttt{ky, kx,
+ox} loop checks stay scalar. K=5 lands almost on the lane count because it has 25
+taps per pixel, so the vectorized load-FMA-store is a bigger share of the work.
+
+\textbf{2. Speedup, and what contributed.}
+Yes -- $\sim$9.6x at 512-bit for small to mid $N$, $\sim$4x / $\sim$7.8x at
+128 / 256-bit. Cutting instructions $\sim$13x cuts time $\sim$9.6x: the naive
+kernel was compute-bound, so fewer instructions map almost 1:1 to less time.
+(Contrast Task 2B's SGEMM, which is load-bound, where the same cut gave a much
+smaller time win.) At $N \geq 2048$, K=3 the speedup drops to $\sim$7x -- the $K$
+input rows spill out of L1 and the kernel waits on memory. K=5 keeps $\sim$9x
+because it does more arithmetic per byte.
+
+\textbf{3. Which SIMD intrinsics, and why.}
+\texttt{\_mm512\_loadu\_ps} (unaligned load -- the window starts at
+\texttt{ox+kx}), \texttt{\_mm512\_set1\_ps} (broadcast the one weight to all 16
+lanes), \texttt{\_mm512\_fmadd\_ps} (one instruction for the multiply-accumulate,
+at full throughput), \texttt{\_mm512\_setzero\_ps} / \texttt{\_mm512\_storeu\_ps}
+for the accumulator and the write-back.

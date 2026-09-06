@@ -1,0 +1,119 @@
+\section{Task 1B: Tiling}
+
+\setupnote
+
+\subsection{Profiling the baseline}
+
+\textbf{L1-D cache size.} 32 KiB per core, 64 B lines, 8-way (512 lines). One
+image row at $W = 2048$ is 8 KiB.
+
+\textbf{Naive L1-D MPKI.}
+
+\begin{center}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Workload & miss rate & MPKI \\
+\midrule
+$256^2$ to $1024^2$, K=3 & $\sim$0.8\% & 1.7 \\
+$2048^2$, K=3 (graded)   & 1.4\%       & 2.8 \\
+$256^2$ to $1024^2$, K=5 & $\sim$0.4\% & 1.0 \\
+$2048^2$, K=5            & 0.8\%       & 2.0 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The naive kernel's $K \times K$ window slides by one column per pixel, so almost
+every input line it needs is still in L1 from the pixels just computed. The
+misses that remain are compulsory. The rate jumps at $2048^2$ because the $K$
+input rows under the kernel ($\sim$24 KiB at K=3) no longer fit alongside
+everything else in the 32 KiB L1, so the top rows get evicted before the next
+output row reuses them.
+
+\subsection{Tiled implementation}
+
+\texttt{conv\_tile.cpp} blocks the output into \texttt{TILE\_H} $\times$
+\texttt{TILE\_W} tiles, with \texttt{conv\_reorder}'s loop order inside a tile.
+The committed values are $4 \times 128$. Speedup vs naive at $2048^2$ K=3 over
+the shape grid:
+
+\begin{center}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\texttt{TILE\_H} $\backslash$ \texttt{TILE\_W} & 32 & 64 & 128 & 256 & 512 & 1024 \\
+\midrule
+4   & 1.22 & 1.33 & \textbf{1.36} & 1.27 & 1.24 & 1.21 \\
+8   & 1.22 & 1.29 & 1.33 & 1.22 & 1.16 & 1.18 \\
+16  & 1.14 & 1.25 & 1.22 & 1.12 & 1.16 & 1.15 \\
+32  & 0.68 & 1.21 & 1.14 & 1.18 & 1.16 & 1.17 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{itemize}
+  \item \textbf{\texttt{TILE\_W} 64 to 128 is best.} Smaller wastes time on the
+    per-tile setup; larger crowds L1.
+  \item \textbf{\texttt{TILE\_H} does not help.} Best is \texttt{TILE\_H = 4}
+    (barely any vertical blocking). Once the strip is narrow its $K$ input rows
+    already fit L1, so a taller tile has no extra reuse to capture.
+  \item \textbf{The speedup is not a cache effect.} The fast narrow-\texttt{TW}
+    tiles have a slightly \emph{higher} miss rate than the slow wide ones. What
+    they buy is a short inner loop and a small out strip that stays hot across
+    the $K \times K$ passes. It is $\sim$1.3x, about what plain reorder gets
+    alone.
+\end{itemize}
+
+\begin{figure}[h]\centering
+  \includegraphics[width=\textwidth]{tile_sweep.png}
+  \caption{Speedup, MPKI, and miss rate over the tile-shape grid, $2048^2$ K=3.}
+\end{figure}
+
+\subsection{Across matrix sizes}
+
+\begin{center}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+$N$ & naive MPKI & tiled MPKI ($4\times128$) & tiled miss rate & speedup \\
+\midrule
+256  & 1.7 & 2.7 & 0.57\% & 1.45x \\
+1024 & 1.7 & 3.7 & 0.76\% & 1.40x \\
+2048 & 2.8 & 3.8 & 0.79\% & 1.36x \\
+4096 & 2.9 & 3.6 & 0.76\% & 1.40x \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Naive MPKI knees near $N \sim 2000$, where the $K$ input rows outgrow L1. The
+tiled kernel's tile working set does not depend on $N$, so its speedup stays flat
+at $\sim$1.4x. It never becomes DRAM-bound -- at large $N$ the shared rows live
+in L2, and the limit stays scalar FMA throughput.
+
+\begin{figure}[h]\centering
+  \includegraphics[width=\textwidth]{tile_vs_size.png}
+  \caption{L1-D MPKI and speedup vs matrix size for a few tile shapes, K=3.}
+\end{figure}
+
+\subsection{Questions}
+
+\textbf{1. Change in L1-D MPKI, naive to tiled. Justify.}
+MPKI goes \emph{up}, 2.8 to 4.0 at $2048^2$ K=3. That is a measurement artifact,
+not worse caching: tiling drops instructions $\sim$38\% (7.9 G to 5.0 G) by
+hoisting the weight and row pointers, while misses drop by less, so
+misses / instructions rises. The miss rate -- misses per load -- is the honest
+metric, and it falls from 1.4\% to 0.8\%. At K=5 the instruction drop is smaller
+and tiled MPKI comes out \emph{below} naive (1.8 vs 2.0).
+
+\textbf{2. How did MPKI vary with tile size and matrix size?}
+With tile size: flat around 3.8 to 4.0 for \texttt{TILE\_W} 64 to 256. Wide
+\texttt{TILE\_W} has a lower MPKI because it approaches plain reorder, whose $K$
+rows fit L1 -- but it is slower. With matrix size: naive MPKI knees where the $K$
+reused input rows cross L1 capacity ($N \sim 2000$); the tiled kernel's rate
+stays roughly flat because its working set is fixed.
+
+\textbf{3. Did you achieve a speedup?}
+Yes, but small: $\sim$1.4x, fairly flat from $N = 256$ to 4096. It comes from
+$\sim$38\% fewer instructions and a short unit-stride inner loop, \emph{not} from
+cache blocking. \texttt{conv\_reorder} already streams one input row at a time
+and reuses it while hot, so its miss rate stays low (0.7\% at $2048^2$ vs naive
+1.4\%) with no blocking at all. Tiling cannot do better than that here.
+\textbf{Limiting factor:} scalar FMA throughput; there is no vectorization
+(\texttt{-fno-tree-vectorize} is pinned). \textbf{Fix:} SIMD (Task 1C).

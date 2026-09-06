@@ -1,0 +1,33 @@
+\section{Task 2A: Software Prefetching}
+
+% TODO: fill from answers notes
+% NOTE: this section assumes an Intel machine for _mm_prefetch tuning; our test
+% machine is AMD Zen 4. Record which parts transfer and which do not.
+
+\subsection{Setup}
+% SGEMM (NT layout, K contiguous on both operands). Cache-blocked SIMD kernel
+% plus _mm_prefetch / __builtin_prefetch. Tuned parameters: prefetch distance,
+% cache fill level (T0/T1/T2/NTA).
+
+\subsection{Impact of matrix size}
+% Prefetch speedup as matrix size grows.
+
+\subsection{CPU metrics}
+% L1D, L2, LLC misses vs matrix size and prefetch parameters (perf).
+% Also: sw_prefetch_access event for issued prefetch count.
+
+\subsection{Execution time and speedup}
+% Speedup = time without prefetch / time with prefetch, vs size and parameters.
+
+\subsection{Optimal parameters}
+% Best prefetch distance and cache fill level.
+
+\subsection{Hardware prefetchers}
+% Enable/disable HW prefetchers; effect on SGEMM performance.
+
+\subsection{Questions}
+\begin{enumerate}
+  \item Trend in speedup with matrix size.
+  \item Best prefetch distance.
+  \item Cache fill level giving the maximum speedup.
+\end{enumerate}

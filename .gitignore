@@ -3,3 +3,25 @@ solution/
 
 .serena/
 .vscode/
+answers/.build/
+
+# report build
+report/build/
+report.pdf
+task1/task1_report.pdf
+task2/task2_report.pdf
+
+# llama
+task2/llama
+
+**.aux
+**.fdb_latexmk
+**.fls
+**.log
+**.pdf
+**.zip
+**.tar.gz
+**.tar
+**.gz
+**.out
+__pycache__

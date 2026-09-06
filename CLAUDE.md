@@ -22,8 +22,14 @@ the fastest code. Priorities, in order:
 
 - ASCII only. Use `--` not an em dash. Use `x` not a multiplication sign. No smart quotes,
   no unicode arrows or bullets.
-- Proper sentences in the answer files, not fragments.
-- Essentials only. No redundant restatement.
+- Write it like a person would. Light abbreviation is fine and normal: `~` for approx,
+  common shortforms, slightly tight wording.
+- But one idea per clause. Don't cram three facts into a single dense phrase just because
+  you can. It reads badly and it isn't needed.
+- Essentials only, but readable beats maximally compressed. No redundant restatement.
+- Simple active voice. "We found X", "We tried Y", "Note that Z", "This keeps the row in
+  L1". Not the abstract passive: "It was found that", "Two orders were tested", "The row
+  is kept resident". Say who did what. It sounds human.
 
 ## How to explain
 

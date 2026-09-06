@@ -1,5 +1,4 @@
 // conv_tile.cpp  STAGE 3: CACHE TILING
-
 #include "convolution.h"
 
 void conv_tile(const float* in, float* out, const float* ker,
@@ -7,8 +6,7 @@ void conv_tile(const float* in, float* out, const float* ker,
     const int p = K / 2;
     const int in_stride = W + 2 * p;
 
-    // Tile dimensions tuned for L1D Cache (48KB)
-    constexpr int TILE_H = 16;
+    constexpr int TILE_H = 4;
     constexpr int TILE_W = 128;
 
     for (int ty = 0; ty < H; ty += TILE_H) {

@@ -1,0 +1,136 @@
+\section{Task 1A: Loop Reordering and Unrolling}
+
+\setupnote
+
+\subsection{What motivated the changes?}
+
+\subsubsection*{A. General code comments}
+
+The naive order is \texttt{oy, ox, ky, kx}, so the innermost loop is \texttt{kx}
+with size \texttt{K} (3 or 5). Three basic things are wrong with that:
+
+\begin{itemize}
+  \item \textbf{Stride-1 dimension not innermost.} \texttt{ox} is the contiguous
+    direction in \texttt{in} and \texttt{out}. It should be the inner loop so the
+    access pattern is one long unit-stride run, which the prefetcher likes.
+  \item \textbf{Loop overhead.} A size of 3 means the increment, compare,
+    and branch cost as much as the useful work. A long inner loop amortises them
+    away.
+  \item \textbf{Loop-invariant values.} With \texttt{ox} innermost, the kernel
+    weight \texttt{ker[ky*K+kx]} and the row base pointers are constant in the
+    inner loop and can be hoisted out.
+\end{itemize}
+
+Putting \texttt{ox} innermost fixes all three.
+
+\subsubsection*{B. Miss count for the three orders ($N=1024$, $K=3$)}
+
+A 64\,B line holds 16 floats. The 3 input rows under the kernel are
+$3 \times 4\text{ KB} = 12$\,KB, which fits in the 32\,KB L1. We can count misses in
+units of $N^2/16$:
+
+\begin{itemize}
+  \item \textbf{\texttt{oy, ox, ky, kx} (naive).} Each output line is written
+    once, in order: $N^2/16$ misses. The 3 input rows stay in L1 while a row band
+    is processed, so each input line is missed once too: about $N^2/16$. Total
+    $\approx 2N^2/16$.
+  \item \textbf{\texttt{ky, kx, oy, ox}.} For each of the $K\!\times\!K$ touches,
+    sweep the whole image. Each sweep streams all of \texttt{in} and all of
+    \texttt{out} (4\,MB each), which fits no cache, so each sweep pays $2N^2/16$
+    misses. Times $K\!\times\!K = 18N^2/16$.
+  \item \textbf{\texttt{oy, ky, kx, ox} (chosen).} Per output row, the 3 input
+    rows plus the output row are 16\,KB and stay in L1 across all
+    $K\!\times\!K$ taps of that row. So only compulsory misses: about $2N^2/16$,
+    same as naive -- but with the long inner loop, hoisted weight, and low loop
+    overhead from part A.
+\end{itemize}
+
+So \texttt{oy, ky, kx, ox} keeps naive's miss count and strips the instruction
+overhead. That is the reorder we used for \texttt{conv\_reorder} and
+\texttt{conv\_unroll}.
+
+\subsection{Considerations while implementing}
+
+\textbf{Zeroing.} With \texttt{kx,ky} no longer innermost, each \texttt{out} cell
+is touched over several outer iterations, so it must be zeroed on first touch.
+
+\textbf{Choice of loop order.} Two orders were tested:
+
+\begin{center}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Order & Idea & $512^2$ K3 & $2048^2$ K3 & L1D MPKI @ $2048^2$ \\
+\midrule
+\texttt{ky, kx, oy, ox} & hoist both kernel loops fully out & 1.39x & 1.15x & $\approx$20 \\
+\texttt{oy, ky, kx, ox} & keep one output row resident      & 1.43x & 1.25x & 3.4  \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\texttt{ky,kx,oy,ox} makes \texttt{K*K} full passes over the whole 16 MB
+\texttt{out} image. That fits in no cache, so every pass goes to DRAM (MPKI
+$\approx$ 20, about \texttt{K*K} times the naive miss rate). It is
+memory-bandwidth-bound.
+
+\texttt{oy,ky,kx,ox} keeps the current output row (8 KB) and the \texttt{K} input
+rows it reads (about 40 KB) resident across that row's \texttt{K*K} taps, and
+writes \texttt{out} in a single pass per row. This is the order used for the
+submitted \texttt{conv\_reorder} and \texttt{conv\_unroll}.
+
+\textbf{Unroll factor.} \texttt{W} is always a multiple of 8, so unrolling by 4 or 8
+divides evenly. We found unrolling by 8 gave the best speedup.
+
+\subsection{How effective -- and measured how?}
+
+\textbf{Primary metric:} speedup = median naive time / median stage time.
+
+\textbf{Supporting metrics:} instruction count, IPC, and L1D MPKI. These explain
+\emph{why} the speedup is what it is.
+
+\begin{center}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Workload & stage & speedup & instr & IPC & L1D MPKI \\
+\midrule
+$512^2$ K3  & naive   & 1.00x & 0.50e9  & 5.84 & 1.68 \\
+            & reorder & 1.43x & 0.30e9  & 4.67 & 3.79 \\
+            & unroll  & 2.67x & 0.13e9  & 3.13 & 6.26 \\
+\hline
+$1024^2$ K3 & naive   & 1.00x & 1.98e9  & 6.01 & 1.73 \\
+            & reorder & 1.39x & 1.21e9  & 4.80 & 2.79 \\
+            & unroll  & 2.61x & 0.52e9  & 3.47 & 6.88 \\
+\hline
+$2048^2$ K3 & naive   & 1.00x & 7.92e9  & 6.00 & 2.84 \\
+            & reorder & 1.25x & 4.82e9  & 4.38 & 3.39 \\
+            & unroll  & 2.32x & 2.08e9  & 3.45 & 8.72 \\
+\hline
+$512^2$ K5  & naive   & 1.00x & 1.10e9  & 5.55 & 0.80 \\
+            & reorder & 1.31x & 0.81e9  & 5.28 & 1.46 \\
+            & unroll  & 2.38x & 0.28e9  & 3.16 & 3.09 \\
+\hline
+$2048^2$ K5 & naive   & 1.00x & 17.49e9 & 5.64 & 2.00 \\
+            & reorder & 1.27x & 12.88e9 & 5.27 & 2.72 \\
+            & unroll  & 2.35x & 4.45e9  & 3.27 & 7.72 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{Findings:}
+
+\begin{itemize}
+  \item \textbf{Reordering removes 30--40\% of retired instructions} -- the
+    hoisting and the longer inner loop pay off directly.
+  \item \textbf{Unrolling by 8 is a real win} -- $\sim$2.6x at $512^2$--$1024^2$,
+    $\sim$2.3x at $2048^2$. It cuts instructions another $\sim$2.5x (2048$^2$ K3:
+    4.8e9 to 2.1e9). The 8 independent accumulators break the FMA latency chain
+    that a 4-wide unroll could not. IPC falls (4.4 to 3.4) and MPKI rises only
+    because the same memory work is now spread over far fewer instructions.
+  \item \textbf{Reorder's gain shrinks as size grows} (1.43x to 1.25x, K3). At
+    $512^2$ the $\sim$3 MB working set is near L3 and the kernel is still partly
+    instruction-bound, so cutting instructions helps a lot. At $2048^2$ the 16 MB
+    \texttt{out} exceeds L3 and the kernel is memory-bandwidth-bound again.
+  \item \textbf{\texttt{oy,ky,kx,ox} beats \texttt{ky,kx,oy,ox}} because a batch
+    of \texttt{K} input rows (\texttt{K} x 8 KB at W = 2048) almost fits in L1D,
+    giving strong reuse across the \texttt{ky,kx} taps. The other order has no
+    such reuse and its speedup is much lower.
+\end{itemize}

@@ -1,0 +1,66 @@
+% Shared preamble + title page for the CS683 PA-1 reports.
+% Included (before \begin{document}) by report.tex, task1_report.tex, task2_report.tex.
+
+\usepackage[a4paper,margin=1in]{geometry}
+\usepackage{amsmath}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{fancyhdr}
+\usepackage{titlesec}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+
+% figures live in answers/plots/ ; path works whether latexmk runs with -cd or not
+\graphicspath{{../answers/plots/}{answers/plots/}}
+
+\setlength{\headheight}{14pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.6em}
+
+\titleformat{\section}{\large\bfseries}{\thesection.}{0.5em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.5em}{}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{CS683 PA-1 -- Advanced Computer Architecture}
+\fancyhead[R]{\thepage}
+\renewcommand{\headrulewidth}{0.4pt}
+
+% \reporttitle{<subtitle>} -- title block, team table, table of contents
+\newcommand{\reporttitle}[1]{%
+  \thispagestyle{plain}%
+  \begin{center}
+    \rule{\textwidth}{0.4pt}\\[0.8em]
+    {\Large\scshape CS683 PA-1 -- Advanced Computer Architecture}\\[0.5em]
+    {\large #1}\\[0.8em]
+    \rule{\textwidth}{0.4pt}\\[2em]
+    {\large\bfseries Team}\\[1em]
+    \begin{tabular}{@{}>{\raggedright\arraybackslash}p{0.55\textwidth}
+                       >{\raggedright\arraybackslash}p{0.25\textwidth}@{}}
+      \textbf{Team Member} & \textbf{Roll No}\\
+      \midrule
+      Tejeswar                      & 24b0918 \\
+      Bhavesh Ramakrishnan Karthik  & 24b0945 \\
+      Sushant Padha                 & 24b1057 \\
+      Rhythm Kedia                  & 24b1071 \\
+    \end{tabular}
+  \end{center}
+  \vspace{2em}
+  \tableofcontents
+  \clearpage
+}
+
+% machine / method note reused across sections
+\newcommand{\setupnote}{%
+\textbf{Setup.}
+\begin{itemize}\setlength\itemsep{1pt}
+  \item AMD Ryzen 7 7840HS (Zen 4), one core (\texttt{taskset -c 1}). L1d 32 KiB, L2 1 MiB, L3 16 MiB.
+  \item Flags \texttt{-O2 -fno-tree-vectorize -mavx2 -mfma}, pinned, same for every stage.
+  \item Time: harness median of 7. Counters: \texttt{perf stat} on an isolated driver that runs one kernel with no naive call, so nothing leaks in.
+  \item MPKI = L1-D misses per 1000 instructions. Miss rate = misses per load.
+\end{itemize}
+}
+
+% tolerate long \texttt tokens without margin overflow
+\emergencystretch=2em

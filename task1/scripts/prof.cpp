@@ -39,25 +39,31 @@ int main(int argc, char** argv) {
     float* img = pa1::alloc_floats(static_cast<std::size_t>(H) * W);
     float* ker = pa1::alloc_floats(static_cast<std::size_t>(K) * K);
     float* out = pa1::alloc_floats(static_cast<std::size_t>(H) * W);
-    float* ref = pa1::alloc_floats(static_cast<std::size_t>(H) * W);
     pa1::fill_random(img, static_cast<std::size_t>(H) * W, seed);
     pa1::fill_random(ker, static_cast<std::size_t>(K) * K, seed + 1u);
     float* in = pa1::make_padded(img, H, W, K);
 
-    conv_naive(in, ref, ker, H, W, K);
-    fn(in, out, ker, H, W, K);
-    float err = pa1::max_abs_diff(out, ref, H, W);
-    std::fprintf(stderr, "stage=%s H=%d W=%d K=%d reps=%d  max_abs_err=%.3e %s\n",
-                 stage, H, W, K, reps, err, err <= 1e-3f ? "(OK)" : "(WRONG)");
+    // CHECK=1: correctness gate only. Runs naive as a reference, so this process
+    // is NOT the one you profile. Without CHECK there is no naive call at all,
+    // so `perf stat` over the process (divided by reps) is this stage alone.
+    if (std::getenv("CHECK")) {
+        float* ref = pa1::alloc_floats(static_cast<std::size_t>(H) * W);
+        conv_naive(in, ref, ker, H, W, K);
+        fn(in, out, ker, H, W, K);
+        float err = pa1::max_abs_diff(out, ref, H, W);
+        std::fprintf(stderr, "stage=%s H=%d W=%d K=%d  max_abs_err=%.3e %s\n",
+                     stage, H, W, K, err, err <= 1e-3f ? "(OK)" : "(WRONG)");
+        pa1::free_floats(ref);
+        return err <= 1e-3f ? 0 : 1;
+    }
 
     // ---- counted region: ONLY this stage ----
     for (int r = 0; r < reps; ++r) fn(in, out, ker, H, W, K);
 
-    // keep `out` live so the loop is not optimized away
-    volatile float sink = out[(H / 2) * W + W / 2];
+    volatile float sink = out[(H / 2) * W + W / 2];  // keep `out` live
     (void)sink;
 
-    pa1::free_floats(in);  pa1::free_floats(img); pa1::free_floats(ker);
-    pa1::free_floats(out); pa1::free_floats(ref);
+    pa1::free_floats(in);  pa1::free_floats(img);
+    pa1::free_floats(ker); pa1::free_floats(out);
     return 0;
 }
