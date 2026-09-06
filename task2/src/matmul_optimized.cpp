@@ -22,6 +22,9 @@
 
 void matmul_optimized(const float* A, const float* B, float* C,
                       int M, int N, int K, int lda, int ldb, int ldc) {
+
+    matmul_prefetch_avx2(A, B, C, M, N, K, lda, ldb, ldc);
+    return;
     constexpr int NB = 64;
 
     // TODO: prefetch hints

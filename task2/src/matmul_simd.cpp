@@ -115,6 +115,7 @@ void matmul_simd_avx2(const float* A, const float* B, float* C,
     }
 }
 
+__attribute__((target("avx512f,avx512dq")))
 void matmul_simd_avx512(const float* A, const float* B, float* C,
                         int M, int N, int K, int lda, int ldb, int ldc) {
     constexpr int MR = 4;
@@ -218,5 +219,9 @@ void matmul_simd_avx512(const float* A, const float* B, float* C,
 
 void matmul_simd(const float* A, const float* B, float* C,
                  int M, int N, int K, int lda, int ldb, int ldc) {
-    matmul_simd_avx512(A, B, C, M, N, K, lda, ldb, ldc);
+    if (__builtin_cpu_supports("avx512f")) {
+        matmul_simd_avx512(A, B, C, M, N, K, lda, ldb, ldc);
+    } else {
+        matmul_simd_avx2(A, B, C, M, N, K, lda, ldb, ldc);
+    }
 }

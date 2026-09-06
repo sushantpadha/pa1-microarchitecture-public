@@ -69,11 +69,10 @@ struct Stage {
 static const Stage kStages[] = {
     {"naive (ref)", "naive", matmul_naive, false},
     // 512-bit (AVX-512) SIMD stages. AVX2 (256-bit) variants commented out below.
-    {"simd", "simd", matmul_simd_avx512, true},
+    {"simd", "simd", matmul_simd, true},
     // {"simd", "simd", matmul_simd_avx2, true},          // 256-bit AVX2
-    {"prefetch", "prefetch", matmul_prefetch_avx512, true},
+    {"prefetch", "prefetch", matmul_prefetch, true},
     // {"prefetch", "prefetch", matmul_prefetch_avx2, true},  // 256-bit AVX2
-    {"prefetch_raw", "prefetch_raw", matmul_prefetch_raw, false},  // dev-only: no-SIMD variant
     {"optimized", "optimized", matmul_optimized, true},
 };
 static constexpr int kNumStages = sizeof(kStages) / sizeof(kStages[0]);

@@ -130,6 +130,7 @@ void matmul_prefetch_avx2(const float* A, const float* B, float* C,
     }
 }
 
+__attribute__((target("avx512f,avx512dq")))
 void matmul_prefetch_avx512(const float* A, const float* B, float* C,
                             int M, int N, int K, int lda, int ldb, int ldc) {
     constexpr int NB = 64;
@@ -238,5 +239,5 @@ void matmul_prefetch_avx512(const float* A, const float* B, float* C,
 
 void matmul_prefetch(const float* A, const float* B, float* C,
                      int M, int N, int K, int lda, int ldb, int ldc) {
-    matmul_prefetch_avx512(A, B, C, M, N, K, lda, ldb, ldc);
+    matmul_prefetch_raw(A, B, C, M, N, K, lda, ldb, ldc);
 }
