@@ -23,12 +23,25 @@
 #define MP_MB 512
 #endif
 #ifndef MP_PF
-#define MP_PF 48 // ET0 prefetch distance in floats ahead of the p cursor
+#define MP_PF 48         // prefetch distance in floats ahead of the p cursor; 0 disables SW prefetch
+#endif
+#ifndef MP_PF_HINT
+#define MP_PF_HINT 3     // cache fill level: 0=NTA 1=T2 2=T1 3=T0
+#endif
+#if   MP_PF_HINT == 0
+#define MP_HINT _MM_HINT_NTA
+#elif MP_PF_HINT == 1
+#define MP_HINT _MM_HINT_T2
+#elif MP_PF_HINT == 2
+#define MP_HINT _MM_HINT_T1
+#else
+#define MP_HINT _MM_HINT_T0
 #endif
 
 void matmul_prefetch(const float* A, const float* B, float* C,
                      int M, int N, int K, int lda, int ldb, int ldc) {
     constexpr int NB = MP_NB, KB = MP_KB, MB = MP_MB, PF = MP_PF;
+    (void)PF;
 
     for (int pp = 0; pp < K; pp += KB) {
         const int p_end = (pp + KB < K) ? (pp + KB) : K;
@@ -48,7 +61,9 @@ void matmul_prefetch(const float* A, const float* B, float* C,
                         float acc = 0.0f;
                         int p = pp;
                         for (; p < pv; p += 16) {
-                            _mm_prefetch(b + p + PF, _MM_HINT_ET0);
+#if MP_PF > 0
+                            _mm_prefetch(b + p + PF, MP_HINT);
+#endif
                             for (int q = 0; q < 16; ++q)
                                 acc += a[p + q] * b[p + q];
                         }

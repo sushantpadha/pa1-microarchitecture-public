@@ -20,6 +20,27 @@
     _mm_cvtss_f32(sum);                        \
 })
 
+// Report knobs (all -D overridable). MO_PF: master SW-prefetch switch, 0 = off.
+// MO_PF_DIST: prefetch distance in floats. MO_PF_HINT: 0=NTA 1=T2 2=T1 3=T0 (avx512 B stream).
+#ifndef MO_PF
+#define MO_PF 1
+#endif
+#ifndef MO_PF_DIST
+#define MO_PF_DIST 16
+#endif
+#ifndef MO_PF_HINT
+#define MO_PF_HINT 3
+#endif
+#if   MO_PF_HINT == 0
+#define MO_HINT _MM_HINT_NTA
+#elif MO_PF_HINT == 1
+#define MO_HINT _MM_HINT_T2
+#elif MO_PF_HINT == 2
+#define MO_HINT _MM_HINT_T1
+#else
+#define MO_HINT _MM_HINT_T0
+#endif
+
 namespace {
 
 void optimized_avx2(const float* A, const float* B, float* C,
@@ -37,10 +58,11 @@ void optimized_avx2(const float* A, const float* B, float* C,
     //      - but increase C memory pressure
     // - think about L1 blocking? MR*NR already good enough and no point in L1 prefetching
     
-    constexpr int PREFETCH_DISTANCE = 16;
+    constexpr int PREFETCH_DISTANCE = MO_PF_DIST;
     constexpr int MR = 8;
     constexpr int NR = 3;
     const int Kv = K & ~7;  // rounded to multiple of 8
+    (void)PREFETCH_DISTANCE;
 
     for (int ii = 0; ii < M; ii += MB){
         const int i_end = (ii + MB < M) ? (ii + MB) : M;
@@ -58,6 +80,7 @@ void optimized_avx2(const float* A, const float* B, float* C,
             const float* a6 = A + static_cast<long>(i + 6) * lda;
             const float* a7 = A + static_cast<long>(i + 7) * lda;
 
+#if MO_PF
             for (int p = 0; p < Kv; p += 16) {
                 _mm_prefetch(reinterpret_cast<const char*>(a0 + lda + (p)), _MM_HINT_T1);
                 _mm_prefetch(reinterpret_cast<const char*>(a1 + lda + (p)), _MM_HINT_T1);
@@ -68,6 +91,7 @@ void optimized_avx2(const float* A, const float* B, float* C,
                 _mm_prefetch(reinterpret_cast<const char*>(a6 + lda + (p)), _MM_HINT_T1);
                 _mm_prefetch(reinterpret_cast<const char*>(a7 + lda + (p)), _MM_HINT_T1);
             }
+#endif
     
             int j = jj;
             for (; j + NR <= j_end; j += NR) {
@@ -82,11 +106,13 @@ void optimized_avx2(const float* A, const float* B, float* C,
                 __m256 c30 = _mm256_setzero_ps(), c31 = _mm256_setzero_ps(), c32 = _mm256_setzero_ps();
     
                 for (int p = 0; p < Kv; p += 8) {
+#if MO_PF
                     if((p & 0xf) == 0){
                         _mm_prefetch(reinterpret_cast<const char*>(b0 + (p + PREFETCH_DISTANCE)), _MM_HINT_ET0);
                         _mm_prefetch(reinterpret_cast<const char*>(b1 + (p + PREFETCH_DISTANCE)), _MM_HINT_ET0);
                         _mm_prefetch(reinterpret_cast<const char*>(b2 + (p + PREFETCH_DISTANCE)), _MM_HINT_ET0);
                     }
+#endif
 
                     __m256 bv0 = _mm256_loadu_ps(b0 + p);
                     __m256 bv1 = _mm256_loadu_ps(b1 + p);
@@ -140,11 +166,13 @@ void optimized_avx2(const float* A, const float* B, float* C,
                 c30 = _mm256_setzero_ps(), c31 = _mm256_setzero_ps(), c32 = _mm256_setzero_ps();
 
                 for (int p = 0; p < Kv; p += 8) {
+#if MO_PF
                     if((p & 0x3f) == 0){
                         _mm_prefetch(reinterpret_cast<const char*>(b0 + (p + PREFETCH_DISTANCE)), _MM_HINT_T0);
                         _mm_prefetch(reinterpret_cast<const char*>(b1 + (p + PREFETCH_DISTANCE)), _MM_HINT_T0);
                         _mm_prefetch(reinterpret_cast<const char*>(b2 + (p + PREFETCH_DISTANCE)), _MM_HINT_T0);
                     }
+#endif
                         
                     __m256 bv0 = _mm256_loadu_ps(b0 + p);
                     __m256 bv1 = _mm256_loadu_ps(b1 + p);
@@ -258,7 +286,8 @@ void optimized_avx512(const float* A, const float* B, float* C,
                       int M, int N, int K, int lda, int ldb, int ldc) {
     constexpr int NB = 192;
     constexpr int MB = 1024;
-    constexpr int PF = 32;
+    constexpr int PF = MO_PF_DIST;
+    (void)PF;
     constexpr int MR = 8;
     constexpr int NR = 3;
     const int Kv = K & ~15;
@@ -297,9 +326,11 @@ void optimized_avx512(const float* A, const float* B, float* C,
                 __m512 c70 = _mm512_setzero_ps(), c71 = _mm512_setzero_ps(), c72 = _mm512_setzero_ps();
 
                 for (int p = 0; p < Kv; p += 16) {
-                    _mm_prefetch(reinterpret_cast<const char*>(b0 + p + PF), _MM_HINT_T0);
-                    _mm_prefetch(reinterpret_cast<const char*>(b1 + p + PF), _MM_HINT_T0);
-                    _mm_prefetch(reinterpret_cast<const char*>(b2 + p + PF), _MM_HINT_T0);
+#if MO_PF
+                    _mm_prefetch(reinterpret_cast<const char*>(b0 + p + PF), MO_HINT);
+                    _mm_prefetch(reinterpret_cast<const char*>(b1 + p + PF), MO_HINT);
+                    _mm_prefetch(reinterpret_cast<const char*>(b2 + p + PF), MO_HINT);
+#endif
                     __m512 bv0 = _mm512_loadu_ps(b0 + p);
                     __m512 bv1 = _mm512_loadu_ps(b1 + p);
                     __m512 bv2 = _mm512_loadu_ps(b2 + p);

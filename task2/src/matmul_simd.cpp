@@ -217,11 +217,23 @@ void matmul_simd_avx512(const float* A, const float* B, float* C,
     }
 }
 
+// MM_SIMD_W: force a SIMD width for the width study. 0 = auto (AVX-512 if present),
+// 2 = 256-bit AVX2, 5 = 512-bit AVX-512 (do not build =5 on a CPU without avx512f).
+#ifndef MM_SIMD_W
+#define MM_SIMD_W 0
+#endif
+
 void matmul_simd(const float* A, const float* B, float* C,
                  int M, int N, int K, int lda, int ldb, int ldc) {
+#if MM_SIMD_W == 2
+    matmul_simd_avx2(A, B, C, M, N, K, lda, ldb, ldc);
+#elif MM_SIMD_W == 5
+    matmul_simd_avx512(A, B, C, M, N, K, lda, ldb, ldc);
+#else
     if (__builtin_cpu_supports("avx512f")) {
         matmul_simd_avx512(A, B, C, M, N, K, lda, ldb, ldc);
     } else {
         matmul_simd_avx2(A, B, C, M, N, K, lda, ldb, ldc);
     }
+#endif
 }
