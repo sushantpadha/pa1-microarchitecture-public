@@ -1,16 +1,51 @@
 \section{Task 2C: Software Prefetching + SIMD}
 
-% TODO: fill from answers notes
-
 \subsection{Combined implementation}
-% matmul\_optimized: cache blocking + software prefetch + SIMD together.
-% Repeat the Task 2A and Task 2B analyses with both optimizations on.
+
+\texttt{matmul\_optimized} applies all three techniques together: an AVX2 register tile
+(MR${=}8 \times$ NR${=}3$ with a split $K$-accumulator), \texttt{NB} column blocking on
+B, and a \texttt{T0} software prefetch on the B panel. The test machine has no AVX-512,
+so it runs the AVX2 path.
+
+Repeating the Task 2A sweeps on this kernel: software prefetch on versus off is within
+$\pm2\%$ at every size. It halves the L1-D misses ($13\times10^6 \to 7\times10^6$ per
+call at $N=1024$), but the blocked AVX2 kernel is already close to compute-bound, so
+this does not show up as speedup. Prefetch distance has a shallow optimum near $32$
+floats and \texttt{T0} is the best fill level, as in Task 2A. On top of SIMD and
+blocking, software prefetch is roughly neutral here.
 
 \subsection{Comparison plot}
-% Best performance of each technique vs matrix size:
-% software prefetching, SIMD, software prefetching + SIMD.
 
-% \begin{figure}[h]\centering
-%   \includegraphics[width=0.8\textwidth]{task2_technique_comparison.png}
-%   \caption{Best speedup of each technique vs matrix size.}
-% \end{figure}
+Speedup over the naive implementation, single core:
+
+\begin{center}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+$N$ & 512 & 1024 & 1536 & 2048 & 3072$^\dagger$ \\
+\midrule
+Software prefetch (scalar)  & 1.0x  & 1.0x  & 1.0x  & 1.0x  & 1.0x \\
+SIMD                        & 22.6x & 21.0x & 21.3x & 21.6x & 12.4x \\
+SIMD + blocking + prefetch  & 25.1x & 28.4x & 28.3x & 29.1x & 26.2x \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+{\footnotesize $^\dagger$ naive was not run at $N=3072$; its time is extrapolated as $N^3$.}
+
+\begin{figure}[h]\centering
+  \includegraphics[width=0.8\textwidth]{task2_speedup_vs_size.png}
+  \caption{Speedup of each technique versus matrix size. Software prefetch alone
+  (scalar kernel) gives no speedup; SIMD gives about $21\times$ but collapses once the
+  working set exceeds cache; SIMD with cache blocking holds its speedup.}
+\end{figure}
+
+\textbf{Cache blocking's payoff grows with matrix size.} SIMD alone holds about
+$21\times$ up to $N=2048$, then falls to $12\times$ at $N=3072$ once the B panel no
+longer fits L2. The blocked kernel stays near $28\times$. The perf counters confirm the
+mechanism: at $N=3072$ the un-blocked SIMD kernel takes $380\times10^6$ L3 misses per
+call versus $14\times10^6$ for the blocked kernel, a $27\times$ reduction.
+
+Software prefetch adds little beyond blocking on this machine -- once the arithmetic is
+vectorized, the hardware prefetcher already covers the sequential A/B streams -- but it
+does not hurt, and it is the standard partner to blocking on machines or access
+patterns where the hardware prefetcher falls short.

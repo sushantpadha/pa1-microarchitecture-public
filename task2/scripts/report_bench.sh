@@ -23,7 +23,7 @@ PINNED="-std=c++17 -O2 -fno-tree-vectorize -mavx2 -mfma -Iinclude -Wall"
 SRC="src/matmul_naive.cpp src/matmul_simd.cpp src/matmul_prefetch.cpp src/matmul_optimized.cpp scripts/prof.cpp"
 
 HAVE_AVX512=0;  grep -qw avx512f /proc/cpuinfo && HAVE_AVX512=1
-HAVE_PERF=0;    perf stat -x, -e task-clock -- true >/dev/null 2>&1 && HAVE_PERF=1
+HAVE_PERF=0;    sudo perf stat -x, -e task-clock -- true >/dev/null 2>&1 && HAVE_PERF=1
 HAVE_RDMSR=0;   command -v rdmsr >/dev/null 2>&1 && command -v wrmsr >/dev/null 2>&1 && HAVE_RDMSR=1
 VENDOR="$(awk -F': ' '/vendor_id/{print $2; exit}' /proc/cpuinfo)"
 
@@ -76,7 +76,7 @@ trap hwpf_restore EXIT
 probe() {  # echo the comma list of events perf can open here
   local ev keep=""
   for ev in $1; do
-    perf stat -x, -e "$ev" -- taskset -c "$CPU" true >/dev/null 2>&1 && keep+="${keep:+,}$ev"
+    sudo perf stat -x, -e "$ev" -- taskset -c "$CPU" true >/dev/null 2>&1 && keep+="${keep:+,}$ev"
   done
   echo "$keep"
 }
@@ -128,7 +128,7 @@ measure() {
 
   local tmp; tmp="$(mktemp)"
   if [ "$HAVE_PERF" = 1 ]; then
-    perf stat -x, -o "$tmp" -e "${EV_CORE}${EV_CACHE:+,$EV_CACHE}" \
+    sudo perf stat -x, -o "$tmp" -e "${EV_CORE}${EV_CACHE:+,$EV_CACHE}" \
       -- taskset -c "$CPU" "$bin" "$stage" "$M" "$N" "$K" "$reps" >/dev/null 2>&1
   else
     local t0 t1; t0=$(date +%s.%N)
