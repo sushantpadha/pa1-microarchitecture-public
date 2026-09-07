@@ -11,13 +11,12 @@
 # Do NOT add -march=native or -ftree-vectorize: the autograder uses exactly these flags.
 
 CXX      := g++
-CXXFLAGS := -std=c++17 -O2 -fno-tree-vectorize -mavx2 -mavx512f -mfma -Iinclude -Wall
+CXXFLAGS := -std=c++17 -O2 -fno-tree-vectorize -mavx2 -mfma -Iinclude -Wall
 LDFLAGS  :=
 
 BIN          := bin
 MAIN         := src/main.cpp
-STUDENT_SRC  := src/matmul_naive.cpp src/matmul_simd.cpp src/matmul_prefetch.cpp \
-                src/matmul_prefetch_raw.cpp src/matmul_optimized.cpp
+STUDENT_SRC  := src/matmul_naive.cpp src/matmul_simd.cpp src/matmul_prefetch.cpp src/matmul_optimized.cpp
 
 # Instructor-only: reference implementations used to calibrate/regress the tiers.
 SOLUTION_SRC := src/matmul_naive.cpp solution/matmul_simd.cpp solution/matmul_prefetch.cpp \
