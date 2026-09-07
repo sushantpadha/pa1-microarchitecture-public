@@ -5,7 +5,8 @@
 \texttt{matmul\_optimized} applies all three techniques together: an AVX2 register tile
 (MR${=}8 \times$ NR${=}3$ with a split $K$-accumulator), \texttt{NB} column blocking on
 B, and a \texttt{T0} software prefetch on the B panel. The test machine has no AVX-512,
-so it runs the AVX2 path.
+so it runs the AVX2 path. Measurements use the same driver and \texttt{perf} events as
+Task 2A.
 
 \textbf{How the tiling works.} The un-blocked SIMD kernel takes a small block of A rows
 and dot-products it against \emph{every} row of B ($N \times K$). Once $N \times K \times

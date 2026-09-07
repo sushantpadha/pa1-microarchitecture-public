@@ -57,7 +57,7 @@
 \begin{itemize}\setlength\itemsep{1pt}
   \item AMD Ryzen 7 7840HS (Zen 4), one core (\texttt{taskset -c 1}). L1d 32 KiB, L2 1 MiB, L3 16 MiB.
   \item Flags \texttt{-O2 -fno-tree-vectorize -mavx2 -mfma}, pinned, same for every stage.
-  \item Time: harness median of 7. Counters: \texttt{perf stat} on an isolated driver that runs one kernel with no naive call, so nothing leaks in.
+  \item Time: harness median of 7. Counters: \texttt{perf stat -e task-clock,instructions,cycles,L1-dcache-loads,L1-dcache-load-misses} on an isolated driver that runs one kernel with no naive call, so nothing leaks in.
   \item MPKI = L1-D misses per 1000 instructions. Miss rate = misses per load.
 \end{itemize}
 }

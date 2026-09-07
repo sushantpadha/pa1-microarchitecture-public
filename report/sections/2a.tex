@@ -8,8 +8,10 @@ with an \texttt{\_mm\_prefetch} issued on the B stream ahead of the dot-product 
 Two parameters were swept: the prefetch \textbf{distance} (floats ahead of use) and the
 \textbf{cache fill level}
 (\texttt{\_MM\_HINT\_}\{\texttt{NTA},\texttt{T2},\texttt{T1},\texttt{T0}\}). The baseline
-is the same kernel with prefetch disabled. Counters come from \texttt{perf} over an
-isolated single-stage driver. Runs are pinned to one core of an Intel Core i7-14650HX;
+is the same kernel with prefetch disabled. Counters come from
+\texttt{perf stat -e task-clock,instructions,cycles} plus probed
+L1/L2/LLC-miss and \texttt{sw\_prefetch\_access} events, over an isolated
+single-stage driver. Runs are pinned to one core of an Intel Core i7-14650HX;
 this machine has no AVX-512, so the SIMD stages here use AVX2 (Task 2B was measured
 separately on a Ryzen 7840HS).
 

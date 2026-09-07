@@ -7,8 +7,9 @@ Four versions of the SGEMM dot-product micro-kernel were evaluated: scalar,
 structure were kept fixed so that the main difference between versions is the
 SIMD width. The graded \texttt{matmul\_simd.cpp} uses \textbf{512-bit AVX-512};
 the scalar, SSE, and AVX2 versions were used for comparison. Instruction counts
-are measured per call using an isolated driver with no reference implementation
-in the counted run. The experiments were run on one core of a Ryzen 7 7840HS.
+are measured per call with \texttt{perf stat -e instructions} over an isolated
+driver with no reference implementation in the counted run. The experiments were
+run on one core of a Ryzen 7 7840HS.
 
 \subsection{Results}
 
