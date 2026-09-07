@@ -1,0 +1,13 @@
+sweep,stage,M,N,K,reps,pf_dist,pf_hint,simd_w,hw_pf,mo_pf,time_ms,gflops,instructions,cycles,ipc,l1_acc,l1_miss,l2_acc,l2_miss,l3_acc,l3_miss,sw_pf
+hwpf,simd,1024,1024,1024,20,na,na,auto,1,na,51.1835,41.96,0,0,0.0000,0,0,0,0,0,0,0
+hwpf,prefetch,1024,1024,1024,4,na,na,auto,1,na,956.9125,2.24,0,0,0.0000,0,0,0,0,0,0,0
+hwpf,optimized,1024,1024,1024,20,na,na,auto,1,na,34.5150,62.22,0,0,0.0000,0,0,0,0,0,0,0
+hwpf,simd,2048,2048,2048,6,na,na,auto,1,na,400.4967,42.90,0,0,0.0000,0,0,0,0,0,0,0
+hwpf,prefetch,2048,2048,2048,4,na,na,auto,1,na,7685.5025,2.24,0,0,0.0000,0,0,0,0,0,0,0
+hwpf,optimized,2048,2048,2048,6,na,na,auto,1,na,277.9183,61.82,0,0,0.0000,0,0,0,0,0,0,0
+hwpf,simd,1024,1024,1024,20,na,na,auto,0,na,52.3740,41.00,0,0,0.0000,0,0,0,0,0,0,0
+hwpf,prefetch,1024,1024,1024,4,na,na,auto,0,na,957.1050,2.24,0,0,0.0000,0,0,0,0,0,0,0
+hwpf,optimized,1024,1024,1024,20,na,na,auto,0,na,34.5730,62.11,0,0,0.0000,0,0,0,0,0,0,0
+hwpf,simd,2048,2048,2048,6,na,na,auto,0,na,409.7633,41.93,0,0,0.0000,0,0,0,0,0,0,0
+hwpf,prefetch,2048,2048,2048,4,na,na,auto,0,na,7698.9775,2.23,0,0,0.0000,0,0,0,0,0,0,0
+hwpf,optimized,2048,2048,2048,6,na,na,auto,0,na,279.6750,61.43,0,0,0.0000,0,0,0,0,0,0,0
