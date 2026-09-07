@@ -6,6 +6,11 @@
 #include <cstdint>
 #include "convolution.h"
 
+// 0 = plain storeu, 1 = always stream (when aligned), 2 (default) = stream only past L3-sized output (measured best)
+#ifndef NT_STORES
+#define NT_STORES 2
+#endif
+
 __attribute__((target("avx512f,avx512dq")))
 void conv_optimized_512(const float* in, float* out, const float* ker,
                         int H, int W, int K) {
@@ -13,8 +18,14 @@ void conv_optimized_512(const float* in, float* out, const float* ker,
     const int in_stride = W + 2 * p;
 
     if (K == 3) {
-        // optimization to avoid RFOs on 64B aligned writes
-        const bool nt = ((W % 16 == 0) && (((uintptr_t)out & 63) == 0));
+        const bool nt_ok = (W % 16 == 0) && (((uintptr_t)out & 63) == 0);
+#if   NT_STORES == 0
+        const bool nt = false;
+#elif NT_STORES == 1
+        const bool nt = nt_ok;
+#else
+        const bool nt = nt_ok && (static_cast<long>(H) * W >= (3L << 20)); // 3*2^20*sizeof(float)=12 MB
+#endif
 #define ST16(ptr, v) do { if (nt) _mm512_stream_ps((ptr), (v)); \
                           else    _mm512_storeu_ps((ptr), (v)); } while (0)
 
@@ -471,7 +482,14 @@ void conv_optimized_256(const float* in, float* out, const float* ker, int H, in
     const int in_stride = W + 2 * p;
 
     if (K == 3) {
-        const bool nt = ((W % 8 == 0) && (((uintptr_t)out & 31) == 0));
+        const bool nt_ok = (W % 8 == 0) && (((uintptr_t)out & 31) == 0);
+#if   NT_STORES == 0
+        const bool nt = false;
+#elif NT_STORES == 1
+        const bool nt = nt_ok;
+#else
+        const bool nt = nt_ok && (static_cast<long>(H) * W >= (3L << 20));
+#endif
 #define ST8(ptr, v) do { if (nt) _mm256_stream_ps((ptr), (v)); \
                          else    _mm256_storeu_ps((ptr), (v)); } while (0)
 
