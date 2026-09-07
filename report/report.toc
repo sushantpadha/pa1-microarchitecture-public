@@ -18,21 +18,23 @@
 \contentsline {subsection}{\numberline {3.5}Questions}{11}{subsection.3.5}%
 \contentsline {section}{\numberline {4}Task 1D: Combining Techniques}{12}{section.4}%
 \contentsline {subsection}{\numberline {4.1}Combined implementation}{12}{subsection.4.1}%
-\contentsline {subsection}{\numberline {4.2}Findings}{13}{subsection.4.2}%
-\contentsline {section}{\numberline {5}Task 2A: Software Prefetching}{14}{section.5}%
-\contentsline {subsection}{\numberline {5.1}Setup}{14}{subsection.5.1}%
-\contentsline {subsection}{\numberline {5.2}Impact of matrix size}{14}{subsection.5.2}%
-\contentsline {subsection}{\numberline {5.3}CPU metrics}{14}{subsection.5.3}%
-\contentsline {subsection}{\numberline {5.4}Execution time and speedup}{14}{subsection.5.4}%
-\contentsline {subsection}{\numberline {5.5}Optimal parameters}{14}{subsection.5.5}%
-\contentsline {subsection}{\numberline {5.6}Hardware prefetchers}{14}{subsection.5.6}%
-\contentsline {subsection}{\numberline {5.7}Questions}{14}{subsection.5.7}%
-\contentsline {section}{\numberline {6}Task 2B: SIMD}{14}{section.6}%
-\contentsline {subsection}{\numberline {6.1}Setup}{14}{subsection.6.1}%
-\contentsline {subsection}{\numberline {6.2}Results}{14}{subsection.6.2}%
-\contentsline {subsection}{\numberline {6.3}Findings}{14}{subsection.6.3}%
-\contentsline {subsection}{\numberline {6.4}Questions}{16}{subsection.6.4}%
-\contentsline {subsection}{\numberline {6.5}SIMD intrinsics}{16}{subsection.6.5}%
-\contentsline {section}{\numberline {7}Task 2C: Software Prefetching + SIMD}{16}{section.7}%
-\contentsline {subsection}{\numberline {7.1}Combined implementation}{16}{subsection.7.1}%
-\contentsline {subsection}{\numberline {7.2}Comparison plot}{16}{subsection.7.2}%
+\contentsline {subsection}{\numberline {4.2}Findings}{12}{subsection.4.2}%
+\contentsline {subsection}{\numberline {4.3}Effect of kernel size}{13}{subsection.4.3}%
+\contentsline {subsection}{\numberline {4.4}Optimizing for streaming output stores}{13}{subsection.4.4}%
+\contentsline {section}{\numberline {5}Task 2A: Software Prefetching}{15}{section.5}%
+\contentsline {subsection}{\numberline {5.1}Setup}{15}{subsection.5.1}%
+\contentsline {subsection}{\numberline {5.2}Impact of matrix size}{15}{subsection.5.2}%
+\contentsline {subsection}{\numberline {5.3}CPU metrics}{15}{subsection.5.3}%
+\contentsline {subsection}{\numberline {5.4}Execution time and speedup}{15}{subsection.5.4}%
+\contentsline {subsection}{\numberline {5.5}Optimal parameters}{15}{subsection.5.5}%
+\contentsline {subsection}{\numberline {5.6}Hardware prefetchers}{15}{subsection.5.6}%
+\contentsline {subsection}{\numberline {5.7}Questions}{15}{subsection.5.7}%
+\contentsline {section}{\numberline {6}Task 2B: SIMD}{15}{section.6}%
+\contentsline {subsection}{\numberline {6.1}Setup}{15}{subsection.6.1}%
+\contentsline {subsection}{\numberline {6.2}Results}{15}{subsection.6.2}%
+\contentsline {subsection}{\numberline {6.3}Findings}{16}{subsection.6.3}%
+\contentsline {subsection}{\numberline {6.4}Questions}{17}{subsection.6.4}%
+\contentsline {subsection}{\numberline {6.5}SIMD intrinsics}{17}{subsection.6.5}%
+\contentsline {section}{\numberline {7}Task 2C: Software Prefetching + SIMD}{17}{section.7}%
+\contentsline {subsection}{\numberline {7.1}Combined implementation}{17}{subsection.7.1}%
+\contentsline {subsection}{\numberline {7.2}Comparison plot}{17}{subsection.7.2}%

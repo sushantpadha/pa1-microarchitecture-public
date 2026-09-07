@@ -18,4 +18,4 @@ size,stage,speedup
 2048,unroll,2.42
 2048,tile,0.99
 2048,simd,5.84
-2048,optimized,8.65
+2048,optimized,8.91
