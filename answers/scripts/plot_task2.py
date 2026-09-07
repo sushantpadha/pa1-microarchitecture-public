@@ -24,11 +24,6 @@ def rows(name):
 sz = rows("size.csv")
 sizes = sorted({int(r["M"]) for r in sz})
 naive_ms = {int(r["M"]): float(r["time_ms"]) for r in sz if r["stage"] == "naive"}
-# no naive at 3072; extrapolate from the 2048 point (naive scales as N^3)
-if sizes and max(sizes) not in naive_ms:
-    n0 = max(k for k in naive_ms)
-    for n in sizes:
-        naive_ms.setdefault(n, naive_ms[n0] * (n / n0) ** 3)
 
 fig, ax = plt.subplots(figsize=(7, 4.4))
 for stage, label in [("prefetch", "software prefetch (scalar)"),

@@ -18,11 +18,11 @@ separately on a Ryzen 7840HS).
 Speedup $= t(\text{no prefetch}) / t(\text{prefetch})$, at distance 48, level \texttt{T0}:
 
 \begin{center}
-\begin{tabular}{@{}lccccc@{}}
+\begin{tabular}{@{}lcccc@{}}
 \toprule
-$N$     & 512 & 1024 & 1536 & 2048 & 3072 \\
+$N$     & 512 & 1024 & 1536 & 2048 \\
 \midrule
-Speedup & 1.02x & 1.01x & 1.01x & 1.00x & 1.00x \\
+Speedup & 1.02x & 1.01x & 1.01x & 1.00x \\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -40,8 +40,8 @@ Per call, distance 0 versus 48:
 $N$ & L1-D miss (no pf) & L1-D miss (pf) & prefetches issued \\
 \midrule
 1024 & $65.9\times10^6$ & $0.78\times10^6$ & $68\times10^6$ \\
+1536 & $225\times10^6$  & $17\times10^6$   & $231\times10^6$ \\
 2048 & $532\times10^6$  & $31\times10^6$   & $545\times10^6$ \\
-3072 & $1.80\times10^9$ & $106\times10^6$  & $1.84\times10^9$ \\
 \bottomrule
 \end{tabular}
 \end{center}
