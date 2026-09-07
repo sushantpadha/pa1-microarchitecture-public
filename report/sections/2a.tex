@@ -86,10 +86,11 @@ L1 miss count unchanged. On time, all four are equal for the scalar kernel; for
 \subsection{Hardware prefetchers}
 
 Disabling the CPU hardware prefetchers (MSR \texttt{0x1A4}) slows the un-blocked SIMD
-kernel by $1$--$4\%$ ($N=2048$: $47.1 \to 45.4$ GFLOP/s). The cache-blocked kernels
-(\texttt{prefetch}, \texttt{optimized}) are unaffected: their explicit blocking and
-software prefetch already stream the operands, leaving the hardware prefetcher nothing
-to add.
+kernel by $1$--$4\%$ ($N=2048$: $47.1 \to 45.4$ GFLOP/s). The naive kernel and the
+cache-blocked kernels (\texttt{prefetch}, \texttt{optimized}) are unaffected
+($<0.1\%$): naive and \texttt{prefetch} are latency-bound so memory is off the critical
+path, and \texttt{optimized}'s blocking plus software prefetch already stream the
+operands, leaving the hardware prefetcher nothing to add.
 
 \subsection{Questions}
 
