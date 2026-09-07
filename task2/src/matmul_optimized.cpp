@@ -22,7 +22,7 @@
 
 void matmul_optimized(const float* A, const float* B, float* C,
                       int M, int N, int K, int lda, int ldb, int ldc) {
-    constexpr int NB = 384;
+    constexpr int NB = 192;
     constexpr int MB = 1024;
     // TODO: prefetch hints
     // IDEAS: for prefetch and optimized:
@@ -35,7 +35,7 @@ void matmul_optimized(const float* A, const float* B, float* C,
     //      - but increase C memory pressure
     // - think about L1 blocking? MR*NR already good enough and no point in L1 prefetching
     
-    // constexpr int PREFETCH_DISTANCE = 8;
+    constexpr int PREFETCH_DISTANCE = 16;
     constexpr int MR = 8;
     constexpr int NR = 3;
     const int Kv = K & ~7;  // rounded to multiple of 8
@@ -55,6 +55,17 @@ void matmul_optimized(const float* A, const float* B, float* C,
             const float* a5 = A + static_cast<long>(i + 5) * lda;
             const float* a6 = A + static_cast<long>(i + 6) * lda;
             const float* a7 = A + static_cast<long>(i + 7) * lda;
+
+            for (int p = 0; p < Kv; p += 16) {
+                _mm_prefetch(reinterpret_cast<const char*>(a0 + lda + (p)), _MM_HINT_T1);
+                _mm_prefetch(reinterpret_cast<const char*>(a1 + lda + (p)), _MM_HINT_T1);
+                _mm_prefetch(reinterpret_cast<const char*>(a2 + lda + (p)), _MM_HINT_T1);
+                _mm_prefetch(reinterpret_cast<const char*>(a3 + lda + (p)), _MM_HINT_T1);
+                _mm_prefetch(reinterpret_cast<const char*>(a4 + lda + (p)), _MM_HINT_T1);
+                _mm_prefetch(reinterpret_cast<const char*>(a5 + lda + (p)), _MM_HINT_T1);
+                _mm_prefetch(reinterpret_cast<const char*>(a6 + lda + (p)), _MM_HINT_T1);
+                _mm_prefetch(reinterpret_cast<const char*>(a7 + lda + (p)), _MM_HINT_T1);
+            }
     
             int j = jj;
             for (; j + NR <= j_end; j += NR) {
@@ -69,9 +80,11 @@ void matmul_optimized(const float* A, const float* B, float* C,
                 __m256 c30 = _mm256_setzero_ps(), c31 = _mm256_setzero_ps(), c32 = _mm256_setzero_ps();
     
                 for (int p = 0; p < Kv; p += 8) {
-                    // _mm_prefetch(reinterpret_cast<const char*>(b0 + (p + PREFETCH_DISTANCE)), _MM_HINT_T0);
-                    // _mm_prefetch(reinterpret_cast<const char*>(b1 + (p + PREFETCH_DISTANCE)), _MM_HINT_T0);
-                    // _mm_prefetch(reinterpret_cast<const char*>(b2 + (p + PREFETCH_DISTANCE)), _MM_HINT_T0);
+                    if((p & 0xf) == 0){
+                        _mm_prefetch(reinterpret_cast<const char*>(b0 + (p + PREFETCH_DISTANCE)), _MM_HINT_ET0);
+                        _mm_prefetch(reinterpret_cast<const char*>(b1 + (p + PREFETCH_DISTANCE)), _MM_HINT_ET0);
+                        _mm_prefetch(reinterpret_cast<const char*>(b2 + (p + PREFETCH_DISTANCE)), _MM_HINT_ET0);
+                    }
 
                     __m256 bv0 = _mm256_loadu_ps(b0 + p);
                     __m256 bv1 = _mm256_loadu_ps(b1 + p);
@@ -125,10 +138,12 @@ void matmul_optimized(const float* A, const float* B, float* C,
                 c30 = _mm256_setzero_ps(), c31 = _mm256_setzero_ps(), c32 = _mm256_setzero_ps();
 
                 for (int p = 0; p < Kv; p += 8) {
-    		        // _mm_prefetch(reinterpret_cast<const char*>(b0 + (p + PREFETCH_DISTANCE)), _MM_HINT_T0);
-                    // _mm_prefetch(reinterpret_cast<const char*>(b1 + (p + PREFETCH_DISTANCE)), _MM_HINT_T0);
-    		        // _mm_prefetch(reinterpret_cast<const char*>(b2 + (p + PREFETCH_DISTANCE)), _MM_HINT_T0);
-
+                    if((p & 0x3f) == 0){
+                        _mm_prefetch(reinterpret_cast<const char*>(b0 + (p + PREFETCH_DISTANCE)), _MM_HINT_T0);
+                        _mm_prefetch(reinterpret_cast<const char*>(b1 + (p + PREFETCH_DISTANCE)), _MM_HINT_T0);
+                        _mm_prefetch(reinterpret_cast<const char*>(b2 + (p + PREFETCH_DISTANCE)), _MM_HINT_T0);
+                    }
+                        
                     __m256 bv0 = _mm256_loadu_ps(b0 + p);
                     __m256 bv1 = _mm256_loadu_ps(b1 + p);
                     __m256 bv2 = _mm256_loadu_ps(b2 + p);

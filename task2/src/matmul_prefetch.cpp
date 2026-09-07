@@ -15,7 +15,9 @@
 
 void matmul_prefetch(const float* A, const float* B, float* C,
                      int M, int N, int K, int lda, int ldb, int ldc) {
-    constexpr int NB = 64;
+    matmul_prefetch_raw(A, B, C, M, N, K, lda, ldb, ldc);
+    return;
+    constexpr int NB = 1024;
 
     // TODO: prefetch hints
     // IDEAS: for prefetch and optimized:
@@ -130,6 +132,28 @@ void matmul_prefetch(const float* A, const float* B, float* C,
                 for (; p < K; ++p) s += a0[p] * b0[p];
                 C[static_cast<long>(i) * ldc + j] = s;
             }
+        }
+    }
+}
+
+void matmul_prefetch_raw(const float* A, const float* B, float* C,
+                  int M, int N, int K, int lda, int ldb, int ldc) {
+    constexpr int PF_DIST = 48;
+    for (int i = 0; i < M; ++i) {
+        for (int j = 0; j < N; ++j) {
+            float acc = 0.0f;
+            const float* a = A + static_cast<long>(i) * lda;
+            const float* b = B + static_cast<long>(j) * ldb;
+            int p = 0;
+            for (; p < (K&(-16)); p += 16) {
+                _mm_prefetch(b + p + PF_DIST, _MM_HINT_ET0);
+                for (int q = 0; q < 16; ++q) {
+                    acc += a[p+q] * b[p+q];
+                }
+            }
+            for (; p < K; ++p)
+                acc += a[p] * b[p];
+            C[static_cast<long>(i) * ldc + j] = acc;
         }
     }
 }
