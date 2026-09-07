@@ -13,29 +13,38 @@
     _mm_cvtss_f32(sum);                        \
 })
 
-// TODO: prefetch hints
-// IDEAS: for prefetch and optimized:
-// - there is row reuse across inner j iterations ; can we hoist
-// - prefetch blocks of A? can help
-// - prefetch blocks of B? sounds bad
-// - prefetch blocks of C? can work
-// - increase NB and add tiling on K
-//      - can reduce B memory pressure
-//      - but increase C memory pressure
-// - think about L1 blocking? MR*NR already good enough and no point in L1 prefetching
+#ifndef MP_NB
+#define MP_NB 128
+#endif
+#ifndef MP_KB
+#define MP_KB 1024
+#endif
+#ifndef MP_MB
+#define MP_MB 512
+#endif
+#ifndef MP_PF
+#define MP_PF 320        // software-prefetch distance in floats ahead of the p cursor
+#endif
 
 void matmul_prefetch_avx2(const float* A, const float* B, float* C,
                           int M, int N, int K, int lda, int ldb, int ldc) {
-    constexpr int NB = 64;
-    constexpr int MR = 4;
-    constexpr int NR = 2;
-    const int Kv = K & ~7;  // rounded to multiple of 8
+    constexpr int NB = MP_NB, KB = MP_KB, MB = MP_MB, MR = 4, NR = 2, PF = MP_PF;
+    const int Kf = K & ~7;
 
-    for (int jj = 0; jj < N; jj += NB) {
+    for (int pp = 0; pp < K; pp += KB) {
+        const int p0 = pp;
+        const int p1 = (pp + KB < K) ? (pp + KB) : K;
+        const int pv = p0 + ((p1 - p0) & ~7);
+        const bool first = (pp == 0);
+
+      for (int ii = 0; ii < M; ii += MB) {
+        const int i_end = (ii + MB < M) ? (ii + MB) : M;
+
+      for (int jj = 0; jj < N; jj += NB) {
         const int j_end = (jj + NB < N) ? (jj + NB) : N;
 
-        int i = 0;
-        for (; i + MR <= M; i += MR) {
+        int i = ii;
+        for (; i + MR <= i_end; i += MR) {
             const float* a0 = A + static_cast<long>(i + 0) * lda;
             const float* a1 = A + static_cast<long>(i + 1) * lda;
             const float* a2 = A + static_cast<long>(i + 2) * lda;
@@ -52,7 +61,11 @@ void matmul_prefetch_avx2(const float* A, const float* B, float* C,
                 __m256 c20 = _mm256_setzero_ps(), c21 = _mm256_setzero_ps();
                 __m256 c30 = _mm256_setzero_ps(), c31 = _mm256_setzero_ps();
 
-                for (int p = 0; p < Kv; p += 8) {
+                for (int p = p0; p < pv; p += 8) {
+#if MP_PF > 0
+                    _mm_prefetch(b0 + p + PF, _MM_HINT_T0);
+                    _mm_prefetch(b1 + p + PF, _MM_HINT_T0);
+#endif
                     __m256 bv0 = _mm256_loadu_ps(b0 + p);
                     __m256 bv1 = _mm256_loadu_ps(b1 + p);
                     __m256 av;
@@ -75,7 +88,7 @@ void matmul_prefetch_avx2(const float* A, const float* B, float* C,
                 float s20 = HSUM256_PS(c20), s21 = HSUM256_PS(c21);
                 float s30 = HSUM256_PS(c30), s31 = HSUM256_PS(c31);
 
-                for (int p = Kv; p < K; ++p) {
+                for (int p = pv; p < p1; ++p) {
                     float x0 = a0[p], x1 = a1[p], x2 = a2[p], x3 = a3[p];
                     float y0 = b0[p], y1 = b1[p];
                     s00 += x0 * y0; s01 += x0 * y1;
@@ -84,17 +97,25 @@ void matmul_prefetch_avx2(const float* A, const float* B, float* C,
                     s30 += x3 * y0; s31 += x3 * y1;
                 }
 
-                cr[0] = s00;            cr[1] = s01;
-                cr[ldc + 0] = s10;      cr[ldc + 1] = s11;
-                cr[2 * ldc + 0] = s20;  cr[2 * ldc + 1] = s21;
-                cr[3 * ldc + 0] = s30;  cr[3 * ldc + 1] = s31;
+                if (first) {
+                    cr[0] = s00;            cr[1] = s01;
+                    cr[ldc + 0] = s10;      cr[ldc + 1] = s11;
+                    cr[2 * ldc + 0] = s20;  cr[2 * ldc + 1] = s21;
+                    cr[3 * ldc + 0] = s30;  cr[3 * ldc + 1] = s31;
+                } else {
+                    cr[0] += s00;            cr[1] += s01;
+                    cr[ldc + 0] += s10;      cr[ldc + 1] += s11;
+                    cr[2 * ldc + 0] += s20;  cr[2 * ldc + 1] += s21;
+                    cr[3 * ldc + 0] += s30;  cr[3 * ldc + 1] += s31;
+                }
             }
 
-            for (; j < j_end; ++j) {  // N % NR tail: MR rows x 1 col
+            if (first)
+            for (; j < j_end; ++j) {  // N % NR tail: MR rows x 1 col, full K
                 const float* b0 = B + static_cast<long>(j) * ldb;
                 __m256 c0 = _mm256_setzero_ps(), c1 = _mm256_setzero_ps();
                 __m256 c2 = _mm256_setzero_ps(), c3 = _mm256_setzero_ps();
-                for (int p = 0; p < Kv; p += 8) {
+                for (int p = 0; p < Kf; p += 8) {
                     __m256 bv = _mm256_loadu_ps(b0 + p);
                     c0 = _mm256_fmadd_ps(_mm256_loadu_ps(a0 + p), bv, c0);
                     c1 = _mm256_fmadd_ps(_mm256_loadu_ps(a1 + p), bv, c1);
@@ -103,7 +124,7 @@ void matmul_prefetch_avx2(const float* A, const float* B, float* C,
                 }
                 float s0 = HSUM256_PS(c0), s1 = HSUM256_PS(c1);
                 float s2 = HSUM256_PS(c2), s3 = HSUM256_PS(c3);
-                for (int p = Kv; p < K; ++p) {
+                for (int p = Kf; p < K; ++p) {
                     float y = b0[p];
                     s0 += a0[p] * y; s1 += a1[p] * y;
                     s2 += a2[p] * y; s3 += a3[p] * y;
@@ -113,7 +134,8 @@ void matmul_prefetch_avx2(const float* A, const float* B, float* C,
             }
         }
 
-        for (; i < M; ++i) {  // M % MR tail: 1 row x 1 col, still vector over p
+        if (first)
+        for (; i < i_end; ++i) {  // M % MR tail, full K
             const float* a0 = A + static_cast<long>(i) * lda;
             for (int j = jj; j < j_end; ++j) {
                 const float* b0 = B + static_cast<long>(j) * ldb;
@@ -127,22 +149,31 @@ void matmul_prefetch_avx2(const float* A, const float* B, float* C,
                 C[static_cast<long>(i) * ldc + j] = s;
             }
         }
+      }
+      }
     }
 }
 
 __attribute__((target("avx512f,avx512dq")))
 void matmul_prefetch_avx512(const float* A, const float* B, float* C,
                             int M, int N, int K, int lda, int ldb, int ldc) {
-    constexpr int NB = 64;
-    constexpr int MR = 4;
-    constexpr int NR = 2;
-    const int Kv = K & ~15;  // rounded to multiple of 16
+    constexpr int NB = MP_NB, KB = MP_KB, MB = MP_MB, MR = 4, NR = 2, PF = MP_PF;
+    const int Kf = K & ~15;
 
-    for (int jj = 0; jj < N; jj += NB) {
+    for (int pp = 0; pp < K; pp += KB) {
+        const int p0 = pp;
+        const int p1 = (pp + KB < K) ? (pp + KB) : K;
+        const int pv = p0 + ((p1 - p0) & ~15);
+        const bool first = (pp == 0);
+
+      for (int ii = 0; ii < M; ii += MB) {
+        const int i_end = (ii + MB < M) ? (ii + MB) : M;
+
+      for (int jj = 0; jj < N; jj += NB) {
         const int j_end = (jj + NB < N) ? (jj + NB) : N;
 
-        int i = 0;
-        for (; i + MR <= M; i += MR) {
+        int i = ii;
+        for (; i + MR <= i_end; i += MR) {
             const float* a0 = A + static_cast<long>(i + 0) * lda;
             const float* a1 = A + static_cast<long>(i + 1) * lda;
             const float* a2 = A + static_cast<long>(i + 2) * lda;
@@ -159,7 +190,12 @@ void matmul_prefetch_avx512(const float* A, const float* B, float* C,
                 __m512 c20 = _mm512_setzero_ps(), c21 = _mm512_setzero_ps();
                 __m512 c30 = _mm512_setzero_ps(), c31 = _mm512_setzero_ps();
 
-                for (int p = 0; p < Kv; p += 16) {
+                int p = p0;
+                for (; p < pv; p += 16) {
+#if MP_PF > 0
+                    _mm_prefetch(b0 + p + PF, _MM_HINT_T0);
+                    _mm_prefetch(b1 + p + PF, _MM_HINT_T0);
+#endif
                     __m512 bv0 = _mm512_loadu_ps(b0 + p);
                     __m512 bv1 = _mm512_loadu_ps(b1 + p);
                     __m512 av;
@@ -182,7 +218,7 @@ void matmul_prefetch_avx512(const float* A, const float* B, float* C,
                 float s20 = _mm512_reduce_add_ps(c20), s21 = _mm512_reduce_add_ps(c21);
                 float s30 = _mm512_reduce_add_ps(c30), s31 = _mm512_reduce_add_ps(c31);
 
-                for (int p = Kv; p < K; ++p) {
+                for (; p < p1; ++p) {  // K&15 tail, only in the last K-block
                     float x0 = a0[p], x1 = a1[p], x2 = a2[p], x3 = a3[p];
                     float y0 = b0[p], y1 = b1[p];
                     s00 += x0 * y0; s01 += x0 * y1;
@@ -191,17 +227,26 @@ void matmul_prefetch_avx512(const float* A, const float* B, float* C,
                     s30 += x3 * y0; s31 += x3 * y1;
                 }
 
-                cr[0] = s00;            cr[1] = s01;
-                cr[ldc + 0] = s10;      cr[ldc + 1] = s11;
-                cr[2 * ldc + 0] = s20;  cr[2 * ldc + 1] = s21;
-                cr[3 * ldc + 0] = s30;  cr[3 * ldc + 1] = s31;
+                if (first) {
+                    cr[0] = s00;            cr[1] = s01;
+                    cr[ldc + 0] = s10;      cr[ldc + 1] = s11;
+                    cr[2 * ldc + 0] = s20;  cr[2 * ldc + 1] = s21;
+                    cr[3 * ldc + 0] = s30;  cr[3 * ldc + 1] = s31;
+                } else {
+                    cr[0] += s00;            cr[1] += s01;
+                    cr[ldc + 0] += s10;      cr[ldc + 1] += s11;
+                    cr[2 * ldc + 0] += s20;  cr[2 * ldc + 1] += s21;
+                    cr[3 * ldc + 0] += s30;  cr[3 * ldc + 1] += s31;
+                }
             }
 
-            for (; j < j_end; ++j) {  // N % NR tail: MR rows x 1 col
+            if (first)
+            for (; j < j_end; ++j) {  // N % NR tail: MR rows x 1 col, full K
                 const float* b0 = B + static_cast<long>(j) * ldb;
                 __m512 c0 = _mm512_setzero_ps(), c1 = _mm512_setzero_ps();
                 __m512 c2 = _mm512_setzero_ps(), c3 = _mm512_setzero_ps();
-                for (int p = 0; p < Kv; p += 16) {
+                int p = 0;
+                for (; p < Kf; p += 16) {
                     __m512 bv = _mm512_loadu_ps(b0 + p);
                     c0 = _mm512_fmadd_ps(_mm512_loadu_ps(a0 + p), bv, c0);
                     c1 = _mm512_fmadd_ps(_mm512_loadu_ps(a1 + p), bv, c1);
@@ -210,7 +255,7 @@ void matmul_prefetch_avx512(const float* A, const float* B, float* C,
                 }
                 float s0 = _mm512_reduce_add_ps(c0), s1 = _mm512_reduce_add_ps(c1);
                 float s2 = _mm512_reduce_add_ps(c2), s3 = _mm512_reduce_add_ps(c3);
-                for (int p = Kv; p < K; ++p) {
+                for (; p < K; ++p) {
                     float y = b0[p];
                     s0 += a0[p] * y; s1 += a1[p] * y;
                     s2 += a2[p] * y; s3 += a3[p] * y;
@@ -220,7 +265,8 @@ void matmul_prefetch_avx512(const float* A, const float* B, float* C,
             }
         }
 
-        for (; i < M; ++i) {  // M % MR tail: 1 row x 1 col, still vector over p
+        if (first)
+        for (; i < i_end; ++i) {  // M % MR tail, full K
             const float* a0 = A + static_cast<long>(i) * lda;
             for (int j = jj; j < j_end; ++j) {
                 const float* b0 = B + static_cast<long>(j) * ldb;
@@ -234,10 +280,16 @@ void matmul_prefetch_avx512(const float* A, const float* B, float* C,
                 C[static_cast<long>(i) * ldc + j] = s;
             }
         }
+      }
+      }
     }
 }
 
 void matmul_prefetch(const float* A, const float* B, float* C,
                      int M, int N, int K, int lda, int ldb, int ldc) {
-    matmul_prefetch_raw(A, B, C, M, N, K, lda, ldb, ldc);
+    if (__builtin_cpu_supports("avx512f")) {
+        matmul_prefetch_avx512(A, B, C, M, N, K, lda, ldb, ldc);
+    } else {
+        matmul_prefetch_avx2(A, B, C, M, N, K, lda, ldb, ldc);
+    }
 }
