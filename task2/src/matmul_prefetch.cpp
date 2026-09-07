@@ -23,295 +23,44 @@
 #define MP_MB 512
 #endif
 #ifndef MP_PF
-#define MP_PF 320        // software-prefetch distance in floats ahead of the p cursor
+#define MP_PF 48 // ET0 prefetch distance in floats ahead of the p cursor
 #endif
-
-void matmul_prefetch_avx2(const float* A, const float* B, float* C,
-                          int M, int N, int K, int lda, int ldb, int ldc) {
-    constexpr int NB = MP_NB, KB = MP_KB, MB = MP_MB, MR = 4, NR = 2, PF = MP_PF;
-    const int Kf = K & ~7;
-
-    for (int pp = 0; pp < K; pp += KB) {
-        const int p0 = pp;
-        const int p1 = (pp + KB < K) ? (pp + KB) : K;
-        const int pv = p0 + ((p1 - p0) & ~7);
-        const bool first = (pp == 0);
-
-      for (int ii = 0; ii < M; ii += MB) {
-        const int i_end = (ii + MB < M) ? (ii + MB) : M;
-
-      for (int jj = 0; jj < N; jj += NB) {
-        const int j_end = (jj + NB < N) ? (jj + NB) : N;
-
-        int i = ii;
-        for (; i + MR <= i_end; i += MR) {
-            const float* a0 = A + static_cast<long>(i + 0) * lda;
-            const float* a1 = A + static_cast<long>(i + 1) * lda;
-            const float* a2 = A + static_cast<long>(i + 2) * lda;
-            const float* a3 = A + static_cast<long>(i + 3) * lda;
-
-            int j = jj;
-            for (; j + NR <= j_end; j += NR) {
-                const float* b0 = B + static_cast<long>(j + 0) * ldb;
-                const float* b1 = B + static_cast<long>(j + 1) * ldb;
-                float* cr = C + static_cast<long>(i) * ldc + j;
-
-                __m256 c00 = _mm256_setzero_ps(), c01 = _mm256_setzero_ps();
-                __m256 c10 = _mm256_setzero_ps(), c11 = _mm256_setzero_ps();
-                __m256 c20 = _mm256_setzero_ps(), c21 = _mm256_setzero_ps();
-                __m256 c30 = _mm256_setzero_ps(), c31 = _mm256_setzero_ps();
-
-                for (int p = p0; p < pv; p += 8) {
-#if MP_PF > 0
-                    _mm_prefetch(b0 + p + PF, _MM_HINT_T0);
-                    _mm_prefetch(b1 + p + PF, _MM_HINT_T0);
-#endif
-                    __m256 bv0 = _mm256_loadu_ps(b0 + p);
-                    __m256 bv1 = _mm256_loadu_ps(b1 + p);
-                    __m256 av;
-                    av = _mm256_loadu_ps(a0 + p);
-                    c00 = _mm256_fmadd_ps(av, bv0, c00);
-                    c01 = _mm256_fmadd_ps(av, bv1, c01);
-                    av = _mm256_loadu_ps(a1 + p);
-                    c10 = _mm256_fmadd_ps(av, bv0, c10);
-                    c11 = _mm256_fmadd_ps(av, bv1, c11);
-                    av = _mm256_loadu_ps(a2 + p);
-                    c20 = _mm256_fmadd_ps(av, bv0, c20);
-                    c21 = _mm256_fmadd_ps(av, bv1, c21);
-                    av = _mm256_loadu_ps(a3 + p);
-                    c30 = _mm256_fmadd_ps(av, bv0, c30);
-                    c31 = _mm256_fmadd_ps(av, bv1, c31);
-                }
-
-                float s00 = HSUM256_PS(c00), s01 = HSUM256_PS(c01);
-                float s10 = HSUM256_PS(c10), s11 = HSUM256_PS(c11);
-                float s20 = HSUM256_PS(c20), s21 = HSUM256_PS(c21);
-                float s30 = HSUM256_PS(c30), s31 = HSUM256_PS(c31);
-
-                for (int p = pv; p < p1; ++p) {
-                    float x0 = a0[p], x1 = a1[p], x2 = a2[p], x3 = a3[p];
-                    float y0 = b0[p], y1 = b1[p];
-                    s00 += x0 * y0; s01 += x0 * y1;
-                    s10 += x1 * y0; s11 += x1 * y1;
-                    s20 += x2 * y0; s21 += x2 * y1;
-                    s30 += x3 * y0; s31 += x3 * y1;
-                }
-
-                if (first) {
-                    cr[0] = s00;            cr[1] = s01;
-                    cr[ldc + 0] = s10;      cr[ldc + 1] = s11;
-                    cr[2 * ldc + 0] = s20;  cr[2 * ldc + 1] = s21;
-                    cr[3 * ldc + 0] = s30;  cr[3 * ldc + 1] = s31;
-                } else {
-                    cr[0] += s00;            cr[1] += s01;
-                    cr[ldc + 0] += s10;      cr[ldc + 1] += s11;
-                    cr[2 * ldc + 0] += s20;  cr[2 * ldc + 1] += s21;
-                    cr[3 * ldc + 0] += s30;  cr[3 * ldc + 1] += s31;
-                }
-            }
-
-            if (first)
-            for (; j < j_end; ++j) {  // N % NR tail: MR rows x 1 col, full K
-                const float* b0 = B + static_cast<long>(j) * ldb;
-                __m256 c0 = _mm256_setzero_ps(), c1 = _mm256_setzero_ps();
-                __m256 c2 = _mm256_setzero_ps(), c3 = _mm256_setzero_ps();
-                for (int p = 0; p < Kf; p += 8) {
-                    __m256 bv = _mm256_loadu_ps(b0 + p);
-                    c0 = _mm256_fmadd_ps(_mm256_loadu_ps(a0 + p), bv, c0);
-                    c1 = _mm256_fmadd_ps(_mm256_loadu_ps(a1 + p), bv, c1);
-                    c2 = _mm256_fmadd_ps(_mm256_loadu_ps(a2 + p), bv, c2);
-                    c3 = _mm256_fmadd_ps(_mm256_loadu_ps(a3 + p), bv, c3);
-                }
-                float s0 = HSUM256_PS(c0), s1 = HSUM256_PS(c1);
-                float s2 = HSUM256_PS(c2), s3 = HSUM256_PS(c3);
-                for (int p = Kf; p < K; ++p) {
-                    float y = b0[p];
-                    s0 += a0[p] * y; s1 += a1[p] * y;
-                    s2 += a2[p] * y; s3 += a3[p] * y;
-                }
-                float* cr = C + static_cast<long>(i) * ldc + j;
-                cr[0] = s0; cr[ldc] = s1; cr[2 * ldc] = s2; cr[3 * ldc] = s3;
-            }
-        }
-
-        if (first)
-        for (; i < i_end; ++i) {  // M % MR tail, full K
-            const float* a0 = A + static_cast<long>(i) * lda;
-            for (int j = jj; j < j_end; ++j) {
-                const float* b0 = B + static_cast<long>(j) * ldb;
-                __m256 acc = _mm256_setzero_ps();
-                int p = 0;
-                for (; p <= K - 8; p += 8)
-                    acc = _mm256_fmadd_ps(_mm256_loadu_ps(a0 + p),
-                                          _mm256_loadu_ps(b0 + p), acc);
-                float s = HSUM256_PS(acc);
-                for (; p < K; ++p) s += a0[p] * b0[p];
-                C[static_cast<long>(i) * ldc + j] = s;
-            }
-        }
-      }
-      }
-    }
-}
-
-__attribute__((target("avx512f,avx512dq")))
-void matmul_prefetch_avx512(const float* A, const float* B, float* C,
-                            int M, int N, int K, int lda, int ldb, int ldc) {
-    constexpr int NB = MP_NB, KB = MP_KB, MB = MP_MB, MR = 4, NR = 2, PF = MP_PF;
-    const int Kf = K & ~15;
-
-    for (int pp = 0; pp < K; pp += KB) {
-        const int p0 = pp;
-        const int p1 = (pp + KB < K) ? (pp + KB) : K;
-        const int pv = p0 + ((p1 - p0) & ~15);
-        const bool first = (pp == 0);
-
-      for (int ii = 0; ii < M; ii += MB) {
-        const int i_end = (ii + MB < M) ? (ii + MB) : M;
-
-      for (int jj = 0; jj < N; jj += NB) {
-        const int j_end = (jj + NB < N) ? (jj + NB) : N;
-
-        int i = ii;
-        for (; i + MR <= i_end; i += MR) {
-            const float* a0 = A + static_cast<long>(i + 0) * lda;
-            const float* a1 = A + static_cast<long>(i + 1) * lda;
-            const float* a2 = A + static_cast<long>(i + 2) * lda;
-            const float* a3 = A + static_cast<long>(i + 3) * lda;
-
-            int j = jj;
-            for (; j + NR <= j_end; j += NR) {
-                const float* b0 = B + static_cast<long>(j + 0) * ldb;
-                const float* b1 = B + static_cast<long>(j + 1) * ldb;
-                float* cr = C + static_cast<long>(i) * ldc + j;
-
-                __m512 c00 = _mm512_setzero_ps(), c01 = _mm512_setzero_ps();
-                __m512 c10 = _mm512_setzero_ps(), c11 = _mm512_setzero_ps();
-                __m512 c20 = _mm512_setzero_ps(), c21 = _mm512_setzero_ps();
-                __m512 c30 = _mm512_setzero_ps(), c31 = _mm512_setzero_ps();
-
-                int p = p0;
-                for (; p < pv; p += 16) {
-#if MP_PF > 0
-                    _mm_prefetch(b0 + p + PF, _MM_HINT_T0);
-                    _mm_prefetch(b1 + p + PF, _MM_HINT_T0);
-#endif
-                    __m512 bv0 = _mm512_loadu_ps(b0 + p);
-                    __m512 bv1 = _mm512_loadu_ps(b1 + p);
-                    __m512 av;
-                    av = _mm512_loadu_ps(a0 + p);
-                    c00 = _mm512_fmadd_ps(av, bv0, c00);
-                    c01 = _mm512_fmadd_ps(av, bv1, c01);
-                    av = _mm512_loadu_ps(a1 + p);
-                    c10 = _mm512_fmadd_ps(av, bv0, c10);
-                    c11 = _mm512_fmadd_ps(av, bv1, c11);
-                    av = _mm512_loadu_ps(a2 + p);
-                    c20 = _mm512_fmadd_ps(av, bv0, c20);
-                    c21 = _mm512_fmadd_ps(av, bv1, c21);
-                    av = _mm512_loadu_ps(a3 + p);
-                    c30 = _mm512_fmadd_ps(av, bv0, c30);
-                    c31 = _mm512_fmadd_ps(av, bv1, c31);
-                }
-
-                float s00 = _mm512_reduce_add_ps(c00), s01 = _mm512_reduce_add_ps(c01);
-                float s10 = _mm512_reduce_add_ps(c10), s11 = _mm512_reduce_add_ps(c11);
-                float s20 = _mm512_reduce_add_ps(c20), s21 = _mm512_reduce_add_ps(c21);
-                float s30 = _mm512_reduce_add_ps(c30), s31 = _mm512_reduce_add_ps(c31);
-
-                for (; p < p1; ++p) {  // K&15 tail, only in the last K-block
-                    float x0 = a0[p], x1 = a1[p], x2 = a2[p], x3 = a3[p];
-                    float y0 = b0[p], y1 = b1[p];
-                    s00 += x0 * y0; s01 += x0 * y1;
-                    s10 += x1 * y0; s11 += x1 * y1;
-                    s20 += x2 * y0; s21 += x2 * y1;
-                    s30 += x3 * y0; s31 += x3 * y1;
-                }
-
-                if (first) {
-                    cr[0] = s00;            cr[1] = s01;
-                    cr[ldc + 0] = s10;      cr[ldc + 1] = s11;
-                    cr[2 * ldc + 0] = s20;  cr[2 * ldc + 1] = s21;
-                    cr[3 * ldc + 0] = s30;  cr[3 * ldc + 1] = s31;
-                } else {
-                    cr[0] += s00;            cr[1] += s01;
-                    cr[ldc + 0] += s10;      cr[ldc + 1] += s11;
-                    cr[2 * ldc + 0] += s20;  cr[2 * ldc + 1] += s21;
-                    cr[3 * ldc + 0] += s30;  cr[3 * ldc + 1] += s31;
-                }
-            }
-
-            if (first)
-            for (; j < j_end; ++j) {  // N % NR tail: MR rows x 1 col, full K
-                const float* b0 = B + static_cast<long>(j) * ldb;
-                __m512 c0 = _mm512_setzero_ps(), c1 = _mm512_setzero_ps();
-                __m512 c2 = _mm512_setzero_ps(), c3 = _mm512_setzero_ps();
-                int p = 0;
-                for (; p < Kf; p += 16) {
-                    __m512 bv = _mm512_loadu_ps(b0 + p);
-                    c0 = _mm512_fmadd_ps(_mm512_loadu_ps(a0 + p), bv, c0);
-                    c1 = _mm512_fmadd_ps(_mm512_loadu_ps(a1 + p), bv, c1);
-                    c2 = _mm512_fmadd_ps(_mm512_loadu_ps(a2 + p), bv, c2);
-                    c3 = _mm512_fmadd_ps(_mm512_loadu_ps(a3 + p), bv, c3);
-                }
-                float s0 = _mm512_reduce_add_ps(c0), s1 = _mm512_reduce_add_ps(c1);
-                float s2 = _mm512_reduce_add_ps(c2), s3 = _mm512_reduce_add_ps(c3);
-                for (; p < K; ++p) {
-                    float y = b0[p];
-                    s0 += a0[p] * y; s1 += a1[p] * y;
-                    s2 += a2[p] * y; s3 += a3[p] * y;
-                }
-                float* cr = C + static_cast<long>(i) * ldc + j;
-                cr[0] = s0; cr[ldc] = s1; cr[2 * ldc] = s2; cr[3 * ldc] = s3;
-            }
-        }
-
-        if (first)
-        for (; i < i_end; ++i) {  // M % MR tail, full K
-            const float* a0 = A + static_cast<long>(i) * lda;
-            for (int j = jj; j < j_end; ++j) {
-                const float* b0 = B + static_cast<long>(j) * ldb;
-                __m512 acc = _mm512_setzero_ps();
-                int p = 0;
-                for (; p <= K - 16; p += 16)
-                    acc = _mm512_fmadd_ps(_mm512_loadu_ps(a0 + p),
-                                          _mm512_loadu_ps(b0 + p), acc);
-                float s = _mm512_reduce_add_ps(acc);
-                for (; p < K; ++p) s += a0[p] * b0[p];
-                C[static_cast<long>(i) * ldc + j] = s;
-            }
-        }
-      }
-      }
-    }
-}
 
 void matmul_prefetch(const float* A, const float* B, float* C,
                      int M, int N, int K, int lda, int ldb, int ldc) {
-    if (__builtin_cpu_supports("avx512f")) {
-        matmul_prefetch_avx512(A, B, C, M, N, K, lda, ldb, ldc);
-    } else {
-        matmul_prefetch_avx2(A, B, C, M, N, K, lda, ldb, ldc);
-    }
-}
+    constexpr int NB = MP_NB, KB = MP_KB, MB = MP_MB, PF = MP_PF;
 
-void matmul_prefetch_raw(const float* A, const float* B, float* C,
-                  int M, int N, int K, int lda, int ldb, int ldc) {
-    constexpr int PF_DIST = 48;
-    for (int i = 0; i < M; ++i) {
-        for (int j = 0; j < N; ++j) {
-            float acc = 0.0f;
-            const float* a = A + static_cast<long>(i) * lda;
-            const float* b = B + static_cast<long>(j) * ldb;
-            int p = 0;
-            for (; p < (K&(-16)); p += 16) {
-                _mm_prefetch(b + p + PF_DIST, _MM_HINT_ET0);
-                for (int q = 0; q < 16; ++q) {
-                    acc += a[p+q] * b[p+q];
+    for (int pp = 0; pp < K; pp += KB) {
+        const int p_end = (pp + KB < K) ? (pp + KB) : K;
+        const int pv = pp + ((p_end - pp) & ~15);
+        const bool first = (pp == 0);
+
+        for (int ii = 0; ii < M; ii += MB) {
+            const int i_end = (ii + MB < M) ? (ii + MB) : M;
+
+            for (int jj = 0; jj < N; jj += NB) {
+                const int j_end = (jj + NB < N) ? (jj + NB) : N;
+
+                for (int i = ii; i < i_end; ++i) {
+                    const float* a = A + static_cast<long>(i) * lda;
+                    for (int j = jj; j < j_end; ++j) {
+                        const float* b = B + static_cast<long>(j) * ldb;
+                        float acc = 0.0f;
+                        int p = pp;
+                        for (; p < pv; p += 16) {
+                            _mm_prefetch(b + p + PF, _MM_HINT_ET0);
+                            for (int q = 0; q < 16; ++q)
+                                acc += a[p + q] * b[p + q];
+                        }
+                        for (; p < p_end; ++p)
+                            acc += a[p] * b[p];
+
+                        float* c = C + static_cast<long>(i) * ldc + j;
+                        if (first) *c = acc;
+                        else       *c += acc;
+                    }
                 }
             }
-            for (; p < K; ++p)
-                acc += a[p] * b[p];
-            C[static_cast<long>(i) * ldc + j] = acc;
         }
     }
 }
