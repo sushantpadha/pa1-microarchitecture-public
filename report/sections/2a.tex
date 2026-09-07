@@ -31,24 +31,26 @@ Software prefetch produces essentially no speedup at any size for this kernel.
 
 \subsection{CPU metrics}
 
-Prefetch sharply cuts the L1-D miss count even though the runtime does not change.
-Per call, distance 0 versus 48:
+Cache misses per call at each level, distance 0 (no prefetch) versus 48:
 
 \begin{center}
 \begin{tabular}{@{}lccc@{}}
 \toprule
-$N$ & L1-D miss (no pf) & L1-D miss (pf) & prefetches issued \\
+$N$  & L1-D miss (off / on)                 & L2 miss (off / on)          & LLC miss (off / on) \\
 \midrule
-1024 & $65.9\times10^6$ & $0.78\times10^6$ & $68\times10^6$ \\
-1536 & $225\times10^6$  & $17\times10^6$   & $231\times10^6$ \\
-2048 & $532\times10^6$  & $31\times10^6$   & $545\times10^6$ \\
+1024 & $65.9\times10^6$ / $0.78\times10^6$  & $125\times10^3$ / $98\times10^3$   & $1.27\times10^6$ / $1.07\times10^6$ \\
+1536 & $225\times10^6$ / $16.7\times10^6$   & $345\times10^3$ / $269\times10^3$  & $3.89\times10^6$ / $2.82\times10^6$ \\
+2048 & $532\times10^6$ / $31\times10^6$     & $739\times10^3$ / $614\times10^3$  & $8.29\times10^6$ / $6.52\times10^6$ \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-The \texttt{sw\_prefetch\_access} count matches one prefetch per 16-element block of B.
-L2 and L3 misses fall in proportion. IPC is unchanged, about $3.4$ with and without
-prefetch.
+Prefetch removes $95$--$99\%$ of the L1-D misses. L2 and LLC misses are two to three
+orders of magnitude smaller to begin with -- the cache blocking already keeps the B
+panel resident -- and prefetch only trims them a further $15$--$30\%$. The
+\texttt{sw\_prefetch\_access} count ($68\times10^6$ at $N=1024$, $545\times10^6$ at
+$N=2048$) matches one prefetch per 16-element block of B. IPC is unchanged, about $3.4$
+with and without prefetch.
 
 \subsection{Execution time and speedup}
 
@@ -92,8 +94,9 @@ to add.
 \begin{enumerate}
   \item \textbf{Trend in speedup with matrix size.} Flat at about $1.0\times$ for every
     size. Software prefetch removes almost all L1-D misses (for example
-    $66\times10^6 \to 0.8\times10^6$ per call at $N=1024$), but the scalar kernel is
-    latency-bound on the accumulation chain, so this does not become speedup.
+    $66\times10^6 \to 0.8\times10^6$ per call at $N=1024$); L2 and LLC misses were
+    already low and change little. The scalar kernel is latency-bound on the
+    accumulation chain, so none of this becomes speedup.
   \item \textbf{Best prefetch distance.} For the scalar kernel, none: $0$ to $256$
     floats are all within noise. For the combined SIMD kernel, about $32$ floats.
   \item \textbf{Cache fill level for maximum speedup.} \texttt{T0}. It (and
