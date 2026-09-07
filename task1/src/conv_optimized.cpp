@@ -3,6 +3,7 @@
 // not intuition, decide.
 
 #include <immintrin.h>
+#include <cstdint>
 #include "convolution.h"
 
 __attribute__((target("avx512f,avx512dq")))
@@ -12,6 +13,11 @@ void conv_optimized_512(const float* in, float* out, const float* ker,
     const int in_stride = W + 2 * p;
 
     if (K == 3) {
+        // optimization to avoid RFOs on 64B aligned writes
+        const bool nt = ((W % 16 == 0) && (((uintptr_t)out & 63) == 0));
+#define ST16(ptr, v) do { if (nt) _mm512_stream_ps((ptr), (v)); \
+                          else    _mm512_storeu_ps((ptr), (v)); } while (0)
+
         __m512 k00 = _mm512_set1_ps(ker[0]);
         __m512 k01 = _mm512_set1_ps(ker[1]);
         __m512 k02 = _mm512_set1_ps(ker[2]);
@@ -191,14 +197,14 @@ void conv_optimized_512(const float* in, float* out, const float* ker,
                     a3_1 = _mm512_fmadd_ps(v5_1, k22, a3_1);
                 }
 
-                _mm512_storeu_ps(out0 + ox + 0, a0_0);
-                _mm512_storeu_ps(out0 + ox + 16, a0_1);
-                _mm512_storeu_ps(out1 + ox + 0, a1_0);
-                _mm512_storeu_ps(out1 + ox + 16, a1_1);
-                _mm512_storeu_ps(out2 + ox + 0, a2_0);
-                _mm512_storeu_ps(out2 + ox + 16, a2_1);
-                _mm512_storeu_ps(out3 + ox + 0, a3_0);
-                _mm512_storeu_ps(out3 + ox + 16, a3_1);
+                ST16(out0 + ox + 0, a0_0);
+                ST16(out0 + ox + 16, a0_1);
+                ST16(out1 + ox + 0, a1_0);
+                ST16(out1 + ox + 16, a1_1);
+                ST16(out2 + ox + 0, a2_0);
+                ST16(out2 + ox + 16, a2_1);
+                ST16(out3 + ox + 0, a3_0);
+                ST16(out3 + ox + 16, a3_1);
             }
 
             for (; ox <= W - 16; ox += 16) {
@@ -328,8 +334,10 @@ void conv_optimized_512(const float* in, float* out, const float* ker,
                 _mm256_storeu_ps(out_ptr + ox, acc);
             }
         }
+        if (nt) _mm_sfence();
         return;
     }
+#undef ST16
 
     // K >= 5
     constexpr int TILE_H = 16;
@@ -463,6 +471,10 @@ void conv_optimized_256(const float* in, float* out, const float* ker, int H, in
     const int in_stride = W + 2 * p;
 
     if (K == 3) {
+        const bool nt = ((W % 8 == 0) && (((uintptr_t)out & 31) == 0));
+#define ST8(ptr, v) do { if (nt) _mm256_stream_ps((ptr), (v)); \
+                         else    _mm256_storeu_ps((ptr), (v)); } while (0)
+
         __m256 k00 = _mm256_set1_ps(ker[0]), k01 = _mm256_set1_ps(ker[1]), k02 = _mm256_set1_ps(ker[2]);
         __m256 k10 = _mm256_set1_ps(ker[3]), k11 = _mm256_set1_ps(ker[4]), k12 = _mm256_set1_ps(ker[5]);
         __m256 k20 = _mm256_set1_ps(ker[6]), k21 = _mm256_set1_ps(ker[7]), k22 = _mm256_set1_ps(ker[8]);
@@ -602,14 +614,14 @@ void conv_optimized_256(const float* in, float* out, const float* ker, int H, in
                     a3_1 = _mm256_fmadd_ps(v5_1, k22, a3_1);
                 }
 
-                _mm256_storeu_ps(out0 + ox + 0, a0_0);
-                _mm256_storeu_ps(out0 + ox + 8, a0_1);
-                _mm256_storeu_ps(out1 + ox + 0, a1_0);
-                _mm256_storeu_ps(out1 + ox + 8, a1_1);
-                _mm256_storeu_ps(out2 + ox + 0, a2_0);
-                _mm256_storeu_ps(out2 + ox + 8, a2_1);
-                _mm256_storeu_ps(out3 + ox + 0, a3_0);
-                _mm256_storeu_ps(out3 + ox + 8, a3_1);
+                ST8(out0 + ox + 0, a0_0);
+                ST8(out0 + ox + 8, a0_1);
+                ST8(out1 + ox + 0, a1_0);
+                ST8(out1 + ox + 8, a1_1);
+                ST8(out2 + ox + 0, a2_0);
+                ST8(out2 + ox + 8, a2_1);
+                ST8(out3 + ox + 0, a3_0);
+                ST8(out3 + ox + 8, a3_1);
             }
 
             for (; ox <= W - 8; ox += 8) {
@@ -707,8 +719,10 @@ void conv_optimized_256(const float* in, float* out, const float* ker, int H, in
                 out_ptr[ox] = s;
             }
         }
+        if (nt) _mm_sfence();
         return;
     }
+#undef ST8
 
     // K >= 5
     constexpr int TILE_H = 16;
@@ -811,6 +825,7 @@ void conv_optimized(const float* in, float* out, const float* ker,
                     int H, int W, int K) {
     if (__builtin_cpu_supports("avx512f")) {
         conv_optimized_512(in, out, ker, H, W, K);
+        // conv_optimized_256(in, out, ker, H, W, K);
     } else {
         conv_optimized_256(in, out, ker, H, W, K);
     }
