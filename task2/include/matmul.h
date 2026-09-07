@@ -52,5 +52,6 @@ void matmul_prefetch_raw(const float* A, const float* B, float* C,
                          int M, int N, int K, int lda, int ldb, int ldc);
 void matmul_optimized(const float* A, const float* B, float* C,
                       int M, int N, int K, int lda, int ldb, int ldc);
-
+void matmul_prefetch_raw_old(const float* A, const float* B, float* C,
+                      int M, int N, int K, int lda, int ldb, int ldc);
 #endif  // CS683_PA1_MATMUL_H

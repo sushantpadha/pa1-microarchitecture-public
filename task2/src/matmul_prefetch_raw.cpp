@@ -1,10 +1,11 @@
 // matmul_prefetch_raw.cpp  STAGE 2 variant: CACHE BLOCKING + SOFTWARE PREFETCH, NO SIMD
-
+#include <xmmintrin.h>
 #include "matmul.h"
 
-void matmul_prefetch_raw(const float* A, const float* B, float* C,
+void matmul_prefetch_raw_old(const float* A, const float* B, float* C,
                          int M, int N, int K, int lda, int ldb, int ldc) {
-    constexpr int NB = 64;
+    constexpr int PF_DIST = 16;
+    constexpr int NB = 32;
 
     // TODO: prefetch hints (same ideas as matmul_prefetch.cpp)
 
@@ -21,6 +22,13 @@ void matmul_prefetch_raw(const float* A, const float* B, float* C,
             const float* a2 = A + static_cast<long>(i + 2) * lda;
             const float* a3 = A + static_cast<long>(i + 3) * lda;
 
+            // for(int p = 0; p < 1; p += 16){
+            //     _mm_prefetch(a0 + p + 4 * lda, _MM_HINT_T0);
+            //     _mm_prefetch(a1 + p + 4 * lda, _MM_HINT_T0);
+            //     _mm_prefetch(a2 + p + 4 * lda, _MM_HINT_T0);
+            //     _mm_prefetch(a3 + p + 4 * lda, _MM_HINT_T0);
+            // }
+
             int j = jj;
             for (; j + NR <= j_end; j += NR) {  // MR rows x NR cols
                 const float* b0 = B + static_cast<long>(j + 0) * ldb;
@@ -31,6 +39,9 @@ void matmul_prefetch_raw(const float* A, const float* B, float* C,
                 float s20 = 0, s21 = 0, s30 = 0, s31 = 0;
 
                 for (int p = 0; p < K; ++p) {
+                    _mm_prefetch(b0 + p + PF_DIST, _MM_HINT_T0);
+                    _mm_prefetch(b1 + p + PF_DIST, _MM_HINT_T0);
+
                     const float y0 = b0[p], y1 = b1[p];
                     const float x0 = a0[p], x1 = a1[p], x2 = a2[p], x3 = a3[p];
                     s00 += x0 * y0; s01 += x0 * y1;
