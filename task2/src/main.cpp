@@ -75,6 +75,7 @@ static const Stage kStages[] = {
     {"optimized", "optimized", matmul_optimized, true},
 };
 static constexpr int kNumStages = sizeof(kStages) / sizeof(kStages[0]);
+static constexpr int kNumScored = kNumStages - 1;
 
 // ------------------------------- one workload ------------------------------
 // only   : nullptr / "all" -> every stage; otherwise just naive + the named stage.
@@ -177,6 +178,7 @@ static void usage(const char* prog) {
     std::printf("  %s                        full graded run (score printed)\n", prog);
     std::printf("  %s <stage> [M N K] [seed]     check one stage on a workload\n", prog);
     std::printf("  %s all [M N K] [seed]         run every stage (no score)\n", prog);
+    std::printf("\nstage: naive | simd | prefetch | optimized | all\n");
     std::printf("M, N, K default to %d; seed defaults to %u. All sizes must be positive.\n",
                 kDefN, kDefSeed);
     std::printf("\nExamples:\n");
