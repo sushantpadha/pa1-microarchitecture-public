@@ -1,0 +1,75 @@
+\section{Task 2C: Software Prefetching + SIMD}
+
+\subsection{Combined implementation}
+
+\texttt{matmul\_optimized} applies all three techniques together: an AVX2 register tile
+(MR${=}8 \times$ NR${=}3$ with a split $K$-accumulator), \texttt{NB} column blocking on
+B, and a \texttt{T0} software prefetch on the B panel. The test machine has no AVX-512,
+so it runs the AVX2 path. Measurements use the same driver and \texttt{perf} events as
+Task 2A.
+
+\textbf{How the tiling works.} The un-blocked SIMD kernel takes a small block of A rows
+and dot-products it against \emph{every} row of B ($N \times K$). Once $N \times K \times
+4$ bytes no longer fits L2, each new A block re-streams all of B from L3. The blocked
+kernel adds an outer loop over $N$ in strips of \texttt{NB}: for one strip, only
+$\texttt{NB} \times K$ elements of B are touched while all of A sweeps past. With
+\texttt{NB} chosen so that strip fits L2, B is still re-read many times, but from L2
+instead of L3.
+
+Repeating the Task 2A sweeps on this kernel: software prefetch on versus off is within
+$\pm2\%$ at every size (it halves the L1-D misses but the blocked AVX2 kernel is already
+close to compute-bound). Prefetch distance has a shallow optimum near $32$ floats and
+\texttt{T0} is the best fill level, as in Task 2A. On top of SIMD and blocking, software
+prefetch is roughly neutral here.
+
+\subsection{Comparison plot}
+
+Throughput (GFLOP/s, $2N^3$ flops), single core; speedup over naive in parentheses:
+
+\begin{center}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+$N$ & 256 & 512 & 1024 & 1536 & 2048 \\
+\midrule
+Naive                       & 2.3  & 2.3  & 2.2  & 2.2  & 2.1 \\
+Software prefetch (scalar)  & 2.4  & 2.3  & 2.2  & 2.3  & 2.2 \\
+SIMD                        & 42.0 (18x) & 52.2 (23x) & 46.1 (21x) & 46.9 (21x) & 45.0 (22x) \\
+SIMD + blocking + prefetch  & 45.2 (20x) & 57.8 (25x) & 62.4 (28x) & 62.2 (28x) & 60.8 (29x) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[h]\centering
+  \includegraphics[width=0.8\textwidth]{task2_speedup_vs_size.png}
+  \caption{Speedup of each technique versus matrix size. Software prefetch alone
+  (scalar kernel) gives no speedup; SIMD gives about $21\times$; cache blocking adds a
+  further $\sim\!1.35\times$ once B no longer fits L2.}
+\end{figure}
+
+\textbf{Cache blocking helps once B outgrows L2.} At $N \le 512$ the whole of B fits in
+cache and blocking is just overhead: the two kernels are within $10\%$. From $N=1024$
+onward the un-blocked kernel's B panel exceeds the L2, and blocking pulls ahead by a
+steady $\sim\!1.35\times$ ($46 \to 62$ GFLOP/s). The perf counters show the mechanism
+directly -- L2-D misses per call:
+
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+$N$ & SIMD only & SIMD + blocking & reduction \\
+\midrule
+1024 & $624\times10^3$   & $31\times10^3$  & $20\times$ \\
+1536 & $1.75\times10^6$  & $107\times10^3$ & $16\times$ \\
+2048 & $4.30\times10^6$  & $295\times10^3$ & $15\times$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Blocking converts those L2 misses into L2 hits. The gain is bounded at $\sim\!1.35\times$
+because in this size range the un-blocked kernel's B still fits L3, so its misses are
+served from L3 rather than DRAM. A larger separation would appear once B exceeds L3, but
+that regime is outside the reliable measurements here.
+
+Software prefetch adds little beyond blocking on this machine -- once the arithmetic is
+vectorized, the hardware prefetcher already covers the sequential A/B streams -- but it
+does not hurt, and it is the standard partner to blocking on machines or access patterns
+where the hardware prefetcher falls short.

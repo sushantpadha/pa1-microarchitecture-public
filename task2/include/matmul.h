@@ -37,7 +37,16 @@ void matmul_simd(const float* A, const float* B, float* C,
                  int M, int N, int K, int lda, int ldb, int ldc);
 void matmul_prefetch(const float* A, const float* B, float* C,
                      int M, int N, int K, int lda, int ldb, int ldc);
+void matmul_simd_128(const float* A, const float* B, float* C,
+                     int M, int N, int K, int lda, int ldb, int ldc);
+void matmul_simd_avx2(const float* A, const float* B, float* C,
+                      int M, int N, int K, int lda, int ldb, int ldc);
+void matmul_simd_avx512(const float* A, const float* B, float* C,
+                        int M, int N, int K, int lda, int ldb, int ldc);
+void matmul_prefetch_avx2(const float* A, const float* B, float* C,
+                          int M, int N, int K, int lda, int ldb, int ldc);
+void matmul_prefetch_avx512(const float* A, const float* B, float* C,
+                            int M, int N, int K, int lda, int ldb, int ldc);
 void matmul_optimized(const float* A, const float* B, float* C,
                       int M, int N, int K, int lda, int ldb, int ldc);
-
 #endif  // CS683_PA1_MATMUL_H

@@ -1,0 +1,108 @@
+\section{Task 2A: Software Prefetching}
+
+\subsection{Setup}
+
+The prefetch stage (\texttt{matmul\_prefetch}) is a scalar SGEMM inner loop wrapped in
+three-level cache blocking (\texttt{NB} on $N$, \texttt{KB} on $K$, \texttt{MB} on $M$),
+with an \texttt{\_mm\_prefetch} issued on the B stream ahead of the dot-product cursor.
+Two parameters were swept: the prefetch \textbf{distance} (floats ahead of use) and the
+\textbf{cache fill level}
+(\texttt{\_MM\_HINT\_}\{\texttt{NTA},\texttt{T2},\texttt{T1},\texttt{T0}\}). The baseline
+is the same kernel with prefetch disabled. Counters come from
+\texttt{perf stat -e task-clock,instructions,cycles} plus probed
+L1/L2/LLC-miss and \texttt{sw\_prefetch\_access} events, over an isolated
+single-stage driver. Runs are pinned to one core of an Intel Core i7-14650HX;
+this machine has no AVX-512, so the SIMD stages here use AVX2 (Task 2B was measured
+separately on a Ryzen 7840HS).
+
+\subsection{Impact of matrix size}
+
+Speedup $= t(\text{no prefetch}) / t(\text{prefetch})$, at distance 48, level \texttt{T0}:
+
+\begin{center}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+$N$     & 512 & 1024 & 1536 & 2048 \\
+\midrule
+Speedup & 1.02x & 1.01x & 1.01x & 1.00x \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Software prefetch produces essentially no speedup at any size for this kernel.
+
+\subsection{CPU metrics}
+
+Cache misses per call at each level, distance 0 (no prefetch) versus 48:
+
+\begin{center}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+$N$  & L1-D miss (off / on)                 & L2 miss (off / on)          & LLC miss (off / on) \\
+\midrule
+1024 & $65.9\times10^6$ / $0.78\times10^6$  & $125\times10^3$ / $98\times10^3$   & $1.27\times10^6$ / $1.07\times10^6$ \\
+1536 & $225\times10^6$ / $16.7\times10^6$   & $345\times10^3$ / $269\times10^3$  & $3.89\times10^6$ / $2.82\times10^6$ \\
+2048 & $532\times10^6$ / $31\times10^6$     & $739\times10^3$ / $614\times10^3$  & $8.29\times10^6$ / $6.52\times10^6$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Prefetch removes $95$--$99\%$ of the L1-D misses. L2 and LLC misses are two to three
+orders of magnitude smaller to begin with -- the cache blocking already keeps the B
+panel resident -- and prefetch only trims them a further $15$--$30\%$. The
+\texttt{sw\_prefetch\_access} count ($68\times10^6$ at $N=1024$, $545\times10^6$ at
+$N=2048$) matches one prefetch per 16-element block of B. IPC is unchanged, about $3.4$
+with and without prefetch.
+
+\subsection{Execution time and speedup}
+
+Removing $95$--$99\%$ of the L1-D misses leaves the runtime unchanged. The scalar
+kernel is bound by the latency of the floating-point accumulation chain -- one
+dependent \texttt{+=} per iteration -- not by memory. The misses it incurs are already
+overlapped and off the critical path, so eliminating them buys nothing. Software
+prefetch pays off only once the arithmetic is fast enough for memory to become the
+bottleneck; that is Task 2C.
+
+\subsection{Optimal parameters}
+
+\textbf{Distance.} Sweeping $0$--$256$ floats at $N=1024$ and $N=2048$, every value is
+within $1\%$ for the scalar kernel: any nonzero distance is enough to hide the
+non-critical misses. For the SIMD \texttt{optimized} kernel there is a shallow optimum
+near \textbf{32 floats} ($128$\,B, two cache lines ahead), about $3\%$ faster than a
+distance of $8$.
+
+\textbf{Cache fill level.} \texttt{T0} and \texttt{NTA} bring lines into L1 and drive
+the L1 miss count to near zero; \texttt{T1} and \texttt{T2} (fill to L2/L3) leave the
+L1 miss count unchanged. On time, all four are equal for the scalar kernel; for
+\texttt{optimized}, \textbf{T0} is best, about $2$--$3\%$ ahead of \texttt{T1}/\texttt{T2}.
+
+\begin{figure}[h]\centering
+  \includegraphics[width=0.49\textwidth]{task2_prefetch_degree.png}\hfill
+  \includegraphics[width=0.49\textwidth]{task2_prefetch_level.png}
+  \caption{Effect of prefetch distance (left) and cache fill level (right). One
+  \texttt{NTA} point for the \texttt{optimized} kernel was a timing outlier and is omitted.}
+\end{figure}
+
+\subsection{Hardware prefetchers}
+
+Disabling the CPU hardware prefetchers (MSR \texttt{0x1A4}) slows the un-blocked SIMD
+kernel by $1$--$4\%$ ($N=2048$: $47.1 \to 45.4$ GFLOP/s). The naive kernel and the
+cache-blocked kernels (\texttt{prefetch}, \texttt{optimized}) are unaffected
+($<0.1\%$): naive and \texttt{prefetch} are latency-bound so memory is off the critical
+path, and \texttt{optimized}'s blocking plus software prefetch already stream the
+operands, leaving the hardware prefetcher nothing to add.
+
+\subsection{Questions}
+
+\begin{enumerate}
+  \item \textbf{Trend in speedup with matrix size.} Flat at about $1.0\times$ for every
+    size. Software prefetch removes almost all L1-D misses (for example
+    $66\times10^6 \to 0.8\times10^6$ per call at $N=1024$); L2 and LLC misses were
+    already low and change little. The scalar kernel is latency-bound on the
+    accumulation chain, so none of this becomes speedup.
+  \item \textbf{Best prefetch distance.} For the scalar kernel, none: $0$ to $256$
+    floats are all within noise. For the combined SIMD kernel, about $32$ floats.
+  \item \textbf{Cache fill level for maximum speedup.} \texttt{T0}. It (and
+    \texttt{NTA}) eliminate the L1 misses, and on the combined kernel \texttt{T0} is
+    also the fastest by a small margin.
+\end{enumerate}

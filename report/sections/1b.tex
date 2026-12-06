@@ -1,0 +1,206 @@
+\section{Task 1B: Tiling}
+
+\setupnote
+
+\subsection{What we implemented}
+
+\texttt{conv\_tile.cpp} applies cache blocking directly to the \textbf{naive
+kernel}. The original loop order, \texttt{oy, ox, ky, kx}, is retained; only
+the output space is divided into
+\texttt{TILE\_H}$\times$\texttt{TILE\_W} tiles.
+
+\begin{center}
+\begin{minipage}{0.92\linewidth}
+\begin{verbatim}
+for ty in 0..H step TILE_H:
+  for tx in 0..W step TILE_W:
+    for oy in ty..ty+TILE_H:
+      for ox in tx..tx+TILE_W:
+        acc = 0
+        for ky in 0..K: for kx in 0..K:
+          acc += in[(oy+ky)*stride + ox+kx] * ker[ky*K+kx]
+        out[oy*W+ox] = acc
+\end{verbatim}
+\end{minipage}
+\end{center}
+
+The committed tile is $4\times512$. This isolates the effect of
+\textbf{tiling alone}, without using the loop reordering from Task 1A.
+
+\subsection{1. Motivation and baseline behaviour}
+
+The motivation for tiling is to keep the data needed by a group of output
+pixels in the \textbf{L1-D cache}. The naive kernel already has good spatial
+locality: neighbouring output pixels use heavily overlapping $K\times K$
+input windows. However, as the matrix becomes larger, the input rows being
+reused can no longer remain comfortably in L1.
+
+The machine has a 32\,KiB, 8-way L1-D cache with 64-byte cache lines. At
+$N=2048$, one row contains $2048$ floats and occupies 8\,KiB. For K=3, the
+three input rows therefore occupy 24\,KiB, leaving little room for the output
+and other data.
+
+This gives a clear reason to test blocking: \textbf{a tile can restrict the
+active working set to a small region of the matrices}, allowing the same
+input lines to be reused before they are evicted.
+
+The baseline L1-D measurements were:
+
+\begin{center}
+\begin{tabular}{@{}lcc@{}}
+\toprule
+Workload & MPKI & Miss rate \\
+\midrule
+$256^2$--$1536^2$, K=3 & 1.6--1.7 & 0.8\% \\
+$2048^2$, K=3          & 2.8        & 1.3\% \\
+$4096^2$, K=3          & 2.9        & 1.0\% \\
+$2048^2$, K=5          & 2.0        & 0.8\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The rise from roughly 1.6 MPKI to 2.8--2.9 MPKI at large $N$ shows that
+there is some locality for tiling to exploit, even though the naive kernel
+is not heavily cache-bound.
+
+\subsection{2. Tile-size selection}
+
+We swept tile dimensions at $2048^2$, K=3. Speedup over naive (minimum
+task-clock over four trials, naive re-timed against the same build so drift
+cancels):
+
+\begin{center}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\texttt{TILE\_H} $\backslash$ \texttt{TILE\_W} & 32 & 64 & 128 & 256 & 512 & 1024 \\
+\midrule
+4   & 0.96 & 0.96 & 0.97 & 0.97 & \textbf{0.97} & 0.95 \\
+8   & 0.95 & 0.94 & 0.97 & 0.96 & 0.96 & 0.96 \\
+16  & 0.85 & 0.93 & 0.95 & 0.92 & 0.93 & 0.97 \\
+32  & 0.80 & 0.93 & 0.91 & 0.90 & 0.93 & 0.95 \\
+64  & 0.77 & 0.93 & 0.89 & 0.89 & 0.90 & 0.95 \\
+128 & 0.77 & 0.90 & 0.89 & 0.89 & 0.90 & 0.94 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+L1-D MPKI over the same grid (median of three counter runs; naive is 2.77):
+
+\begin{center}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+\texttt{TILE\_H} $\backslash$ \texttt{TILE\_W} & 32 & 64 & 128 & 256 & 512 & 1024 \\
+\midrule
+4   & 2.22 & 2.23 & 2.22 & 2.12 & \textbf{2.05} & 2.03 \\
+8   & 2.67 & 2.60 & 2.65 & 2.28 & 2.03 & 1.92 \\
+16  & 2.77 & 2.74 & 3.08 & 2.48 & 2.10 & 2.00 \\
+32  & 2.48 & 2.66 & 2.97 & 2.38 & 2.02 & 1.95 \\
+64  & 2.39 & 2.61 & 2.91 & 2.36 & 1.99 & 1.94 \\
+128 & 2.31 & 2.55 & 2.86 & 2.32 & 2.00 & 1.93 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{No tile produced a speedup} -- every shape is $0.77$--$0.97\times$
+naive. The naive kernel is not cache-bound, so cutting an already-small miss
+count buys no time, and tiling adds about 5\% more instructions for tile-loop,
+pointer, and boundary management while IPC is unchanged. Narrow \texttt{TILE\_W}
+and tall \texttt{TILE\_H} are worst (up to 20\% slower), from the extra
+per-tile output-init and setup.
+
+\textbf{Locality trend.} Wider tiles have better locality: fewer tile-column
+boundaries means the halo columns are reloaded fewer times, so MPKI falls as
+\texttt{TILE\_W} grows. \texttt{TILE\_H} barely matters -- a narrow strip's
+input rows already fit L1 -- and a tall, mid-width tile can even push MPKI
+\emph{above} naive by reloading both halo columns on every strip
+($16\times128$: 3.08).
+
+\textbf{Chosen tile: $4\times512$.} Since no shape is faster, we pick on
+cache efficiency subject to no extra runtime loss. \texttt{TILE\_H}=4 is the
+least-slowed height at every width; at that height MPKI falls
+$2.22\to2.12\to2.05\to2.03$ for \texttt{TILE\_W}$=128,256,512,1024$.
+\texttt{TILE\_W}=512 is at the knee: it takes MPKI from 2.77 to 2.05 (miss rate
+1.32\% to 0.98\%), and going to 1024 gains only another 0.02.
+
+\begin{figure}[h]\centering
+  \includegraphics[width=\textwidth]{tile_sweep.png}
+  \caption{Speedup, L1-D MPKI, and L1-D miss rate over the
+  \texttt{TILE\_H}$\times$\texttt{TILE\_W} grid at $2048^2$, K=3.}
+\end{figure}
+
+\subsection{3. Effect of matrix size}
+
+For the committed $4\times512$ tile:
+
+\begin{center}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+$N$ & Naive MPKI & Tiled MPKI & Tiled miss rate & Speedup \\
+\midrule
+512  & 1.6 & 1.5 & 0.73\% & 1.00x \\
+1024 & 1.6 & 1.7 & 0.82\% & 0.99x \\
+1536 & 1.7 & 2.0 & 0.96\% & 0.96x \\
+2048 & 2.8 & 2.1 & 0.98\% & 0.98x \\
+3072 & 2.9 & 2.0 & 0.98\% & 0.98x \\
+4096 & 2.9 & 2.0 & 0.97\% & 0.98x \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The naive MPKI remains roughly constant for smaller matrices and increases
+once the active input rows no longer fit comfortably in L1. The tiled kernel
+does not show the same dependence on $N$ because its working set is determined
+by the tile size.
+
+Thus tiling does what it is intended to do: \textbf{it improves and stabilizes
+L1 locality}. However, this does not translate into faster execution.
+
+\begin{figure}[h]\centering
+  \includegraphics[width=\textwidth]{tile_vs_size.png}
+  \caption{L1-D MPKI and speedup versus matrix size for three tile shapes,
+  K=3.}
+\end{figure}
+
+\subsection{Questions}
+
+\textbf{1. How did L1-D MPKI change from naive to tiled?}
+
+For the committed $4\times512$ tile at $2048^2$, K=3, MPKI decreases from
+2.8 to 2.05 and the miss rate from 1.3\% to 1.0\%. The tile keeps the active
+input region small enough that input lines are more likely to be reused before
+eviction.
+
+The improvement is modest because the naive sliding-window access pattern
+already has substantial locality. Wider tiles improve it further, while
+narrow or excessively tall tiles can introduce additional halo accesses and
+perform worse.
+
+\textbf{2. How did MPKI vary with matrix and tile size?}
+
+\textbf{With matrix size}, naive MPKI stays near 1.6 up to about $N=1500$ and
+then rises to approximately 2.9. This corresponds to the active input rows
+becoming too large to remain comfortably in L1. Tiled MPKI is much less
+dependent on $N$, remaining around 2.0 for the committed tile.
+
+\textbf{With tile size}, increasing \texttt{TILE\_W} generally lowers MPKI
+because fewer tile boundaries mean fewer halo columns are reloaded.
+Increasing \texttt{TILE\_H} provides little benefit and can hurt when the
+resulting tile becomes unnecessarily large.
+
+\textbf{3. Did tiling achieve a speedup?}
+
+\textbf{No.} The committed tile runs at $0.96$--$1.00\times$ the naive execution
+time across the tested matrix and kernel sizes; very narrow or tall shapes are
+worse, down to about $0.8\times$.
+
+The important result is that \textbf{lower MPKI did not mean lower runtime}.
+The naive kernel is not sufficiently cache-bound for the reduction in L1
+misses to matter. Its dominant cost is still the per-output computation:
+each pixel performs a dependent sequence of $K\times K$ scalar
+multiply-adds. Tiling does not change this computation and adds some loop and
+pointer overhead.
+
+Therefore, \textbf{tiling improves locality but does not address the
+bottleneck of the naive kernel}. This also explains why the later loop
+reordering, unrolling, and SIMD optimizations are substantially more effective:
+they reduce instruction and dependency costs directly.

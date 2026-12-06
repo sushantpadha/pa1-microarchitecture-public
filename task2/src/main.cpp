@@ -67,12 +67,15 @@ struct Stage {
 // tiling would show nothing  so SIMD comes first.)
 static const Stage kStages[] = {
     {"naive (ref)", "naive", matmul_naive, false},
+    // 512-bit (AVX-512) SIMD stages. AVX2 (256-bit) variants commented out below.
     {"simd", "simd", matmul_simd, true},
+    // {"simd", "simd", matmul_simd_avx2, true},          // 256-bit AVX2
     {"prefetch", "prefetch", matmul_prefetch, true},
+    // {"prefetch", "prefetch", matmul_prefetch_avx2, true},  // 256-bit AVX2
     {"optimized", "optimized", matmul_optimized, true},
 };
 static constexpr int kNumStages = sizeof(kStages) / sizeof(kStages[0]);
-static constexpr int kNumScored = kNumStages - 1;  // all but naive
+static constexpr int kNumScored = kNumStages - 1;
 
 // ------------------------------- one workload ------------------------------
 // only   : nullptr / "all" -> every stage; otherwise just naive + the named stage.

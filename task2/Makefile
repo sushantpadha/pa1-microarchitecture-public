@@ -6,6 +6,7 @@
 #   -O2                 realistic scalar optimization (inlining, register allocation)
 #   -fno-tree-vectorize compiler auto-vectorization is OFF, so the SIMD stage is YOUR job
 #   -mavx2 -mfma        enable the AVX2 + FMA intrinsics your simd/prefetch/optimized use
+#   -mavx512f           enable the 512-bit variants (matmul_{simd,prefetch}_avx512)
 #
 # Do NOT add -march=native or -ftree-vectorize: the autograder uses exactly these flags.
 
@@ -15,8 +16,7 @@ LDFLAGS  :=
 
 BIN          := bin
 MAIN         := src/main.cpp
-STUDENT_SRC  := src/matmul_naive.cpp src/matmul_simd.cpp src/matmul_prefetch.cpp \
-                src/matmul_optimized.cpp
+STUDENT_SRC  := src/matmul_naive.cpp src/matmul_simd.cpp src/matmul_prefetch.cpp src/matmul_optimized.cpp
 
 # Instructor-only: reference implementations used to calibrate/regress the tiers.
 SOLUTION_SRC := src/matmul_naive.cpp solution/matmul_simd.cpp solution/matmul_prefetch.cpp \

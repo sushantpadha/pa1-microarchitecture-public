@@ -1,0 +1,115 @@
+\section{Task 1D: Combining Techniques}
+
+\setupnote
+
+\subsection{Combined implementation}
+
+\texttt{conv\_optimized} combines loop reordering, loop unrolling, tiling, and
+512-bit SIMD. For K=3, the computation is processed four output rows at a
+time, with each inner iteration processing 32 output columns using two
+512-bit vectors. Kernel weights are broadcast outside the main loops, and
+separate accumulators are maintained for the four output rows. This increases
+instruction-level parallelism while allowing each SIMD instruction to compute
+16 output elements at once.
+
+For K$\geq$5, the implementation uses $16\times128$ tiles, processes two output
+rows at a time, and uses 512-bit SIMD with four vectors per iteration. The larger
+kernels benefit from tiling because it bounds the active input region, while
+SIMD processes multiple output elements in parallel.
+
+Speedup over the naive implementation for K=3, measured using the minimum
+task-clock time over 5 high-repetition trials:
+
+\begin{center}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+$N$ & Reorder & Unroll & Tile & SIMD & Combined \\
+\midrule
+256  & 1.42x & 2.60x & 0.99x & 9.31x & 22.3x \\
+512  & 1.36x & 2.35x & 0.99x & 9.14x & 19.2x \\
+1024 & 1.33x & 2.38x & 1.00x & 8.65x & 16.3x \\
+2048 & 1.28x & 2.42x & 0.99x & 5.84x & 8.9x \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[h]\centering
+  \includegraphics[width=0.8\textwidth]{technique_compare.png}
+  \caption{Speedup of each optimization technique and the combined implementation
+  versus matrix size, K=3.}
+\end{figure}
+
+\subsection{Findings}
+
+The combined implementation is substantially faster than any individual
+optimization. At $N=1024$, it achieves a $16.3\times$ speedup, compared with
+$8.65\times$ for SIMD alone. The instruction count falls from
+$1.98\times10^9$ for the naive implementation to $176\times10^6$ for SIMD
+alone and $94.4\times10^6$ for the combined implementation.
+
+The main improvement comes from combining SIMD with loop restructuring. SIMD
+processes 16 floats per instruction, while unrolling across multiple output
+rows provides independent accumulators and allows loaded input vectors to be
+reused across several outputs. Reordering and hoisting also reduce loop and
+address-calculation overhead. Tiling bounds the active region for the larger
+kernels.
+
+At $N=2048$, the combined speedup falls to $8.9\times$. The output is large
+enough to put substantial pressure on the last-level cache and memory
+subsystem, reducing the benefit of the compute optimizations.
+
+\subsection{Effect of kernel size}
+
+At a fixed $N=2048$, the compute-oriented techniques become more effective as
+the kernel grows. The additional $K\times K$ work increases the useful
+computation relative to fixed loop and address overhead. SIMD therefore rises
+from $5.8\times$ at K=3 to $13\times$ at K=9, while tiling remains approximately
+flat.
+
+\begin{figure}[h]\centering
+  \includegraphics[width=0.8\textwidth]{technique_kernel.png}
+  \caption{Speedup of each technique versus kernel size at $N=2048$.}
+\end{figure}
+
+The combined kernel dips at K=5, reaching $4.8\times$, below SIMD alone. The
+K$\geq$5 path uses a separate tiled loop that is less tuned than the K=3 path.
+Performance then recovers to $11$--$13\times$ at K=7 and K=9.
+
+\subsection{Optimizing for streaming output stores}
+
+For K=3, each output element is written once and the output is not subsequently
+read by the kernel. A normal store to a fresh cache line can trigger a
+read-for-ownership (RFO). We therefore tested
+\texttt{\_mm512\_stream\_ps}, a non-temporal store that avoids bringing the
+output line into the cache. This can reduce cache traffic when the output is
+large enough that it will not be reused from the cache.
+
+We compared the \texttt{stream} and ordinary \texttt{\_storeu\_ps} versions:
+
+\begin{center}
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+$N$                 & 512 & 1024 & 1536 & 2048 & 2560 & 3072 \\
+\midrule
+K=3 (stream/storeu) & 0.81x & 0.89x & 1.01x & 1.03x & 1.03x & 1.04x \\
+K=5 (control)       & 0.98x & 1.00x & 1.00x & 0.99x & 0.99x & 0.99x \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[h]\centering
+  \includegraphics[width=0.75\textwidth]{nt_stores.png}
+  \caption{Speedup from non-temporal output stores in \texttt{conv\_optimized},
+  K=3, with a K=5 control.}
+\end{figure}
+
+For $N \le 1536$, the output fits within the scale of the L3 cache, so
+bypassing the cache provides little benefit and can instead discard useful
+cache residency. This makes the \texttt{stream} version slower, by up to $19\%$
+at $N=512$. Once the output reaches the scale of the 16\,MiB L3
+($N\geq2048$), non-temporal stores begin to help, reaching a $1.03$--$1.04\times$
+speedup.
+
+The K=5 control remains within $\pm1\%$ of $1.0\times$ across the tested sizes,
+supporting that the improvement observed for K=3 comes from the use of
+non-temporal stores rather than general run-to-run variation.

@@ -1,0 +1,178 @@
+\section{Task 1A: Loop Reordering and Unrolling}
+
+\setupnote
+
+\subsection{What motivated the changes?}
+
+The naive loop order is \texttt{oy, ox, ky, kx}, making the small kernel loop
+\texttt{kx} the innermost loop. We identified three problems with this order:
+
+\begin{itemize}
+  \item \textbf{Stride-1 dimension not innermost.} \texttt{ox} is the contiguous
+    dimension of both \texttt{in} and \texttt{out}. Moving it to the innermost
+    position gives a long unit-stride access pattern, which improves spatial
+    locality and allows the hardware prefetcher to work more effectively.
+
+  \item \textbf{High loop overhead.} With $K=3$ or $5$, the innermost
+    \texttt{kx} loop is very short. Its increment, comparison, and branch
+    overhead therefore occurs frequently relative to the useful computation.
+    Making \texttt{ox} the inner loop amortizes this overhead over many output
+    elements.
+
+  \item \textbf{Repeated address and weight calculations.} With \texttt{ox}
+    innermost, the input row pointers and kernel weights are invariant across
+    the inner loop and can be hoisted out of it, reducing unnecessary
+    instructions.
+\end{itemize}
+
+However, simply moving \texttt{ox} inward is not enough. The new order must also
+preserve cache locality. We therefore considered the six meaningful loop
+orders obtained while maintaining a row-wise traversal of the matrices.
+
+For $N=1024$, $K=3$, a 64\,B cache line contains 16 floats. The three input rows
+required for one output row occupy $12$\,KB, which fits in the 32\,KB L1 cache.
+This makes \texttt{oy,ky,kx,ox} particularly attractive: while processing one
+output row, the required input rows can be reused across all $K^2$ kernel
+taps, while \texttt{ox} provides a long unit-stride inner loop.
+
+In contrast, \texttt{ky,kx,oy,ox} makes a complete pass over the input and
+output matrices for every kernel tap. For $K=3$, this results in nine
+full-image passes and substantially worse cache behaviour. The other orders
+either retain the short \texttt{kx} inner loop or provide less useful reuse.
+
+Thus, \texttt{oy,ky,kx,ox} was chosen because it combines \textbf{unit-stride
+access}, \textbf{lower loop overhead}, and \textbf{good cache locality}.
+
+\subsection{Considerations while implementing}
+
+\textbf{Zeroing.} Since \texttt{ky} and \texttt{kx} are now outside the
+\texttt{ox} loop, each output element is updated multiple times. The output
+therefore has to be zeroed on its first touch.
+
+\textbf{Choice of loop order.} We compared two candidate orders experimentally.
+Both execute approximately the same number of instructions at $2048^2$, so
+cache behaviour becomes the main differentiator:
+
+\begin{center}
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+Order & Main idea & \multicolumn{2}{c}{Speedup (K3)} &
+\multicolumn{2}{c}{$2048^2$ K3} \\
+& & $512^2$ & $2048^2$ & MPKI & Miss rate \\
+\midrule
+\texttt{ky,kx,oy,ox} & Kernel loops outermost & 1.30x & $\sim$1.1x &
+$\approx20$ & $\approx4.2\%$ \\
+\texttt{oy,ky,kx,ox} & Keep output row resident & 1.43x & 1.25x &
+3.0 & 0.63\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+The \texttt{ky,kx,oy,ox} version repeatedly streams the entire matrices,
+leading to a miss rate of approximately $4.2\%$. In contrast,
+\texttt{oy,ky,kx,ox} processes one output row at a time and reuses the
+corresponding input rows across kernel taps, reducing the miss rate to
+$0.63\%$. We therefore used \texttt{oy,ky,kx,ox} for both
+\texttt{conv\_reorder} and \texttt{conv\_unroll}.
+
+\textbf{Unroll factor.} We swept the unroll factor $U$ from 2 to 32.
+\textbf{$U=16$ is the best} unrolling factor found. Since \texttt{W} is
+a multiple of 8 but not necessarily of 16, the 16-wide loop is followed by a
+short scalar tail for the last $\le8$ columns.
+
+\subsection{How effective are the changes?}
+
+The primary metric is \textbf{speedup}, calculated as
+
+\[
+\text{Speedup} =
+\frac{\text{median execution time of naive version}}
+     {\text{median execution time of optimized version}}.
+\]
+
+Execution time directly measures the objective of the optimization. We also
+use instruction count, IPC, L1D MPKI, and L1D miss rate to explain the observed
+changes.
+
+\begin{center}
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+Workload & Stage & Speedup & Instructions & IPC & MPKI & Miss rate \\
+\midrule
+$512^2$ K3 & Naive   & 1.00x & 0.50e9 & 5.88 & 1.67 & 0.80\% \\
+           & Reorder & 1.40x & 0.30e9 & 4.75 & 3.79 & 0.78\% \\
+           & Unroll  & 2.78x & 0.11e9 & 2.74 & 7.82 & 1.36\% \\
+\hline
+$1024^2$ K3 & Naive   & 1.00x & 1.98e9 & 6.08 & 1.72 & 0.82\% \\
+            & Reorder & 1.40x & 1.21e9 & 4.93 & 2.76 & 0.57\% \\
+            & Unroll  & 2.77x & 0.42e9 & 2.90 & 8.37 & 1.45\% \\
+\hline
+$2048^2$ K3 & Naive   & 1.00x & 7.92e9 & 6.09 & 2.81 & 1.34\% \\
+            & Reorder & 1.26x & 4.82e9 & 4.84 & 3.03 & 0.63\% \\
+            & Unroll  & 2.48x & 1.65e9 & 2.79 & 11.36 & 1.97\% \\
+\hline
+$512^2$ K5 & Naive   & 1.00x & 1.10e9 & 5.53 & 0.82 & 0.33\% \\
+           & Reorder & 1.30x & 0.81e9 & 5.34 & 1.45 & 0.29\% \\
+           & Unroll  & 2.55x & 0.22e9 & 2.62 & 3.85 & 0.57\% \\
+\hline
+$2048^2$ K5 & Naive   & 1.00x & 17.49e9 & 5.66 & 1.99 & 0.80\% \\
+            & Reorder & 1.27x & 12.88e9 & 5.36 & 2.69 & 0.54\% \\
+            & Unroll  & 2.60x & 3.51e9 & 2.69 & 9.77 & 1.44\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Findings}
+
+\begin{itemize}
+  \item \textbf{Reordering reduces retired instructions by 30--40\%.}
+    The longer inner loop reduces loop overhead, while hoisting invariant
+    values avoids repeated address and weight calculations. At $2048^2$ K3,
+    the L1D miss rate also falls from $1.34\%$ to $0.63\%$.
+
+  \item \textbf{Unrolling by 16 provides the largest improvement.} It achieves
+    approximately $2.8\times$ speedup at $512^2$--$1024^2$ and about
+    $2.5\times$ at $2048^2$. The main benefit is reduced loop overhead and
+    increased instruction-level parallelism. For $2048^2$ K3, instructions
+    fall from $4.82$ billion to $1.65$ billion.
+
+  \item \textbf{The benefit of reordering decreases with matrix size.}
+    For K3, speedup falls from $1.40\times$ at $512^2$--$1024^2$ to
+    $1.26\times$ at $2048^2$. As the working set grows, memory accesses become
+    increasingly important, reducing the impact of instruction-level
+    optimizations.
+
+  \item \textbf{\texttt{oy,ky,kx,ox} is preferable to
+    \texttt{ky,kx,oy,ox}.} Both execute a similar number of instructions, but
+    the selected order achieves a much lower miss rate by reusing the input
+    rows instead of repeatedly streaming the entire matrices.
+\end{itemize}
+
+\subsection{Interpreting the Performance Counters}
+
+MPKI is useful for reporting cache behaviour, but it must be interpreted
+alongside instruction count because the optimizations substantially change
+the number of retired instructions.
+
+\textbf{Reordering is primarily a locality optimization, so miss rate is the
+more direct metric.} At $2048^2$ K3, MPKI increases slightly from $2.81$ to
+$3.03$, while the L1D miss rate falls from $1.34\%$ to $0.63\%$. The increase
+in MPKI is caused by the reduction in the instruction denominator; the actual
+fraction of memory accesses that miss is lower.
+
+\textbf{Unrolling is primarily an instruction-level parallelism optimization,
+so cycles are more informative than MPKI.} Unrolling reduces loop overhead,
+causing the same cache misses to be spread over fewer instructions and hence
+increasing MPKI. IPC also decreases because the resulting instruction stream
+contains a higher proportion of compute instructions. The relevant quantity
+for execution time is therefore
+
+\[
+\text{cycles} = \frac{\text{instructions}}{\text{IPC}}.
+\]
+
+For $2048^2$ K3, going from reorder to unroll reduces instructions from
+$4.82$ billion to $1.65$ billion and changes IPC from $4.84$ to $2.79$.
+Estimated cycles consequently fall from approximately $1.00$ billion to
+$0.59$ billion, giving a genuine performance improvement despite the higher
+MPKI and lower IPC.
