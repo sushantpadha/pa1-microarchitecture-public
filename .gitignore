@@ -31,3 +31,4 @@ task2/llama
 **.out
 **.toc
 __pycache__
+.agents/memory/local/
